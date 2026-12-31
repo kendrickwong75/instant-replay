@@ -1,6 +1,6 @@
 import AVFoundation
 
-/// Writes one recording. The file gets a new piece of index every second, so it can still be
+/// Writes one video file. While recording, the file gets a new piece of index every second, so it can still be
 /// played if the app dies. Use from one queue only.
 final class RecordingWriter {
     private static let maxWaitingBytes = 64_000_000
@@ -13,15 +13,21 @@ final class RecordingWriter {
     private var waitingVideo: [CMSampleBuffer] = []
     private var waitingSound: [CMSampleBuffer] = []
     private var waitingBytes = 0
+    private var isVideoDone = false
+    private var isSoundDone = false
+
+    /// True once the file is complete, with everything in it.
+    var isComplete: Bool { writer.status == .completed && waitingVideo.isEmpty && waitingSound.isEmpty }
 
     /// `turnDegrees` is how far players must turn the video clockwise to show it upright.
-    init(url: URL, format: CMFormatDescription, turnDegrees: Double, withSound: Bool) throws {
+    /// `isLive` is false if all video and sound is already there.
+    init(url: URL, format: CMFormatDescription, turnDegrees: Double, withSound: Bool, isLive: Bool = true) throws {
         self.url = url
         writer = try AVAssetWriter(outputURL: url, fileType: .mov)
-        writer.movieFragmentInterval = CMTime(value: 1, timescale: 1)
+        if isLive { writer.movieFragmentInterval = CMTime(value: 1, timescale: 1) }
 
         videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: format)
-        videoInput.expectsMediaDataInRealTime = true
+        videoInput.expectsMediaDataInRealTime = isLive
         videoInput.mediaTimeScale = 1_000_000
         videoInput.transform = Self.turn(CMVideoFormatDescriptionGetDimensions(format), degrees: turnDegrees)
         guard writer.canAdd(videoInput) else { throw MediaError("could not set up the video file") }
@@ -32,7 +38,7 @@ final class RecordingWriter {
                 AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48_000,
                 AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 128_000,
             ])
-            input.expectsMediaDataInRealTime = true
+            input.expectsMediaDataInRealTime = isLive
             guard writer.canAdd(input) else { throw MediaError("could not set up the sound") }
             writer.add(input)
             soundInput = input
@@ -62,6 +68,13 @@ final class RecordingWriter {
         try writeWaiting()
     }
 
+    /// Writes a whole video that is already in memory. Check `isComplete` afterwards.
+    func write(video: [CMSampleBuffer], sound: [CMSampleBuffer], on queue: DispatchQueue, then done: @escaping () -> Void) {
+        waitingVideo = video
+        waitingSound = sound
+        finish(on: queue, then: done)
+    }
+
     private func writeWaiting() throws {
         var written = 0
         while written < waitingVideo.count, videoInput.isReadyForMoreMediaData {
@@ -82,16 +95,35 @@ final class RecordingWriter {
     private var writeError: Error { writer.error ?? MediaError("could not write to storage") }
 
     /// Completes the file. `queue` must be the queue this writer is used on.
+    /// Gives up if nothing could be written for 5 seconds.
     func finish(on queue: DispatchQueue, triesLeft: Int = 500, then done: @escaping () -> Void) {
+        let before = waitingVideo.count + waitingSound.count
         let failed = (try? writeWaiting()) == nil || writer.status != .writing
-        if !failed && triesLeft > 0 && !(waitingVideo.isEmpty && waitingSound.isEmpty) {
-            queue.asyncAfter(deadline: .now() + 0.01) { self.finish(on: queue, triesLeft: triesLeft - 1, then: done) }
-            return
+        let left = waitingVideo.count + waitingSound.count
+        if !failed {
+            // The writer keeps video and sound in step, so it must know when one of them has ended.
+            if waitingVideo.isEmpty { endVideo() }
+            if waitingSound.isEmpty { endSound() }
+            if left > 0 && triesLeft > 0 {
+                let tries = left < before ? 500 : triesLeft - 1
+                queue.asyncAfter(deadline: .now() + 0.01) { self.finish(on: queue, triesLeft: tries, then: done) }
+                return
+            }
         }
         // After a failure, the file keeps what was indexed until then.
         guard writer.status == .writing else { return done() }
-        videoInput.markAsFinished()
-        soundInput?.markAsFinished()
+        endVideo()
+        endSound()
         writer.finishWriting { queue.async(execute: done) }
+    }
+
+    private func endVideo() {
+        if !isVideoDone { videoInput.markAsFinished() }
+        isVideoDone = true
+    }
+
+    private func endSound() {
+        if !isSoundDone { soundInput?.markAsFinished() }
+        isSoundDone = true
     }
 }

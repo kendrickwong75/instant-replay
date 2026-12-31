@@ -32,4 +32,14 @@ enum SplitLayout {
         let sideArea = sideBySide.live.area + sideBySide.replay.area
         return sideArea >= stacked.live.area + stacked.replay.area ? sideBySide : stacked
     }
+
+    /// The replay as large as possible, with a small live picture in its top right corner.
+    static func enlarge(width: Double, height: Double, liveAspect: Double, replayAspect: Double) -> (live: Pane, replay: Pane) {
+        let replay = Pane(x: 0, y: 0, width: width, height: height).fit(aspect: replayAspect)
+        let longSide = min(120, max(replay.width, replay.height) / 4)
+        var live = Pane(x: 0, y: 0, width: longSide, height: longSide).fit(aspect: liveAspect)
+        live.x = replay.x + replay.width - live.width - gap
+        live.y = replay.y + gap
+        return (live, replay)
+    }
 }

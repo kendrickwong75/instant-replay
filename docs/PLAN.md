@@ -55,7 +55,7 @@ The video is encoded once and the result is used twice. Replay reads only from R
 - **720p is not offered**, even if the phone runs it faster than 1080p. Phase 0 will report if this costs us any speed.
 - **Stepping backwards:** compressed video stores a full picture (keyframe) only occasionally, and the frames between store changes. To step back, the app decodes from the previous keyframe. We set a keyframe about every 15 frames, and turn off B-frames, so a step back decodes about 15 frames at most. For steps forward, the decoder works ahead and keeps the next frames ready. This replaced the planned cache of decoded frames, which would need far more memory.
 - **Replay stays stable:** pressing Replay takes a snapshot of the buffer. Those frames stay available while new ones keep recording.
-- **Changing replay length:** works while recording. The app always keeps up to 30 seconds in memory, whatever the setting, so a longer length works at once, also while paused. (Until version 0.8.2 it kept only the chosen length. The iPhone app still does.) The app remembers the last setting. An open replay does not change.
+- **Changing replay length:** works while recording. The app always keeps up to 30 seconds in memory, whatever the setting, so a longer length works at once, also while paused. (Until version 0.8.2 it kept only the chosen length.) The app remembers the last setting. An open replay does not change.
 - **Pause/resume:** the preview stays live, but paused footage is not saved to the file or the replay buffer. The last seconds before the pause stay available for replay. The encoder keeps running and the app discards its output, which avoids a slow camera restart. On resume, the app requests a new keyframe, starts saving from it, and shifts timestamps so the video has no gap. Saving can restart a fraction of a second after the tap.
 - **Recording length:** limited only by storage. The app checks free space every few seconds, warns 30 seconds ahead, then stops and saves with about 300 MB left. 1080p at 120 fps uses about 13 GB per hour. Replay of the last seconds still works after the stop.
 - **File format:** normal MP4, written with Google's Media3 library. Files over 4 GB work. The file always holds a usable index, so a crash loses about the last second in the first 15 minutes or so, and up to about a sixth of a longer video (at most 1 GB). The next app start publishes the interrupted video.
@@ -68,18 +68,20 @@ The video is encoded once and the result is used twice. Replay reads only from R
 ## Screens
 - **Live:** full-screen preview, Record/Stop button, Pause/Resume button (shown only while recording), fps/resolution label, resolution menu, replay length control (`-  5 s  +`).
 - **Split:** live and replay side by side or stacked, whichever makes the videos larger. A REC timer is always visible and shows PAUSED when paused. Pause and Stop also work from this screen.
-- **Replay controls:** back 1 frame, forward 1 frame, hold to repeat, scrub bar, play/pause at slow speed, "Jump to latest", Close. Show the frame time, such as `-3.217 s`.
+- **Replay controls:** back 1 frame, forward 1 frame, hold to repeat, scrub bar, play/pause at slow speed, Close Replay. Show the frame time, such as `-3.217 s`.
 
-## Version 0.7: replay picture (Android only so far)
+## Version 0.7: replay picture
 - **Large replay:** a tap enlarges the replay and puts the live view in its corner. Back or another tap returns to the split screen.
 - **Gestures:** one finger sideways steps one frame per 8 dp with a light vibration. Two fingers zoom up to 8x. The zoom stays while stepping.
-- **TextureView for the replay:** replaces `SurfaceView`, because it can be zoomed and overlapped. The live view is still a `SurfaceView`.
-- **Save a frame:** always the full picture at full resolution, not the zoomed part, in Pictures/InstantReplay.
-- **Save the replay:** copies the compressed video with sound, without quality loss, to Movies/InstantReplay. It can start up to 14 frames early, because a video must start on a keyframe. "Delete last" ignores these saved replays.
+- **TextureView for the replay (Android):** replaces `SurfaceView`, because it can be zoomed and overlapped. The live view is still a `SurfaceView`.
+- **Save a frame:** always the full picture at full resolution, not the zoomed part, in Pictures/InstantReplay (iPhone: Photos).
+- **Save the replay:** copies the compressed video with sound, without quality loss, to Movies/InstantReplay (iPhone: Photos). It can start up to 14 frames early, because a video must start on a keyframe. "Delete last" ignores these saved replays.
 - **Technical details:** measured frame rate and decoding time are hidden. The menu at the top right can show them. A camera that is too slow always shows a warning.
 
-## Version 0.8: one-handed controls (Android only so far)
+## Version 0.8: one-handed controls
 With the phone sideways, the controls are together in the bottom right corner. Dragging the record button moves them to any other corner; they snap to the nearest one and the app remembers it. In the top right corner they switch places with the resolution menu, which moves to the bottom right. Upright, nothing changed.
+
+Since 0.8.4, holding + or − and swiping on the text also change the replay length.
 
 ## Build phases
 Each phase ends with something you can run on the phone.
@@ -95,7 +97,7 @@ Each phase ends with something you can run on the phone.
 The saved file has sound. Replay is silent.
 
 ## iPhone version
-A separate native app in `ios/`, because camera, video encoder and screen code cannot be shared between Android and iOS. `ios/Core` holds the logic without Apple APIs (mode choice, pause clock, replay buffer, frame lookup), so it can be tested anywhere. `ios/App` holds the rest.
+A separate native app in `ios/`, because camera, video encoder and screen code cannot be shared between Android and iOS. `ios/Core` holds the logic without Apple APIs (mode choice, pause clock, replay buffer, frame lookup, zoom, swiping, corners), so it can be tested anywhere. `ios/App` holds the rest.
 
 | | Android | iPhone |
 |---|---|---|

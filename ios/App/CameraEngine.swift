@@ -69,6 +69,8 @@ final class CameraEngine: NSObject {
     private var mode: CameraMode?
     private var recording: Recording?
     private var replay = ReplayBuffer<CMSampleBuffer>(maxBytes: 350_000_000, lengthUs: 5_000_000)
+    /// How far the video in the replay buffer must turn clockwise to be upright.
+    private var replayTurn = 90.0
     private var meter = FpsMeter()
     private var lastReadingsUs: Int64 = 0
     private var lastStorageCheckUs: Int64 = 0
@@ -202,6 +204,7 @@ final class CameraEngine: NSObject {
                 return send(.finished(file: nil, reason: "Could not start: storage is almost full."))
             }
             replay.clear()
+            replayTurn = turnDegrees
             recording = Recording(
                 clock: RecordingClock(fps: mode.fps, maxUs: limitUs), url: url,
                 turnDegrees: turnDegrees, withSound: withSound)
@@ -275,10 +278,9 @@ final class CameraEngine: NSObject {
             let duration = CMSampleBufferGetDuration(sound)
             guard let fileUs = active.clock.soundFileTime(sound.timeUs, durationUs: duration.microseconds) else { continue }
             do {
-                // For sound, the duration in the timing is that of a single sample.
-                let samples = CMSampleBufferGetNumSamples(sound)
-                let one = CMTimeMultiplyByRatio(duration, multiplier: 1, divisor: Int32(max(samples, 1)))
-                try active.writer?.write(sound: sound.moved(toUs: fileUs, duration: one))
+                let moved = try sound.movedSound(toUs: fileUs)
+                try active.writer?.write(sound: moved)
+                replay.add(sound: SoundPiece(data: try moved.copiedSound(), timeUs: fileUs))
             } catch {
                 return stopRecording(reason: "Stopped: \(error.localizedDescription)")
             }
@@ -307,11 +309,13 @@ final class CameraEngine: NSObject {
         mediaQueue.async { self.replay.clear() }
     }
 
-    /// Nil if there is nothing to replay. `then` runs on the main queue.
-    func snapshot(then: @escaping (ReplayClip<CMSampleBuffer>?) -> Void) {
+    /// Also tells how far the video must turn clockwise to be upright. Not called if there is
+    /// nothing to replay. `then` runs on the main queue.
+    func snapshot(then: @escaping (ReplayClip<CMSampleBuffer>, Double) -> Void) {
         mediaQueue.async {
-            let clip = self.replay.snapshot()
-            DispatchQueue.main.async { then(clip) }
+            guard let clip = self.replay.snapshot() else { return }
+            let turn = self.replayTurn
+            DispatchQueue.main.async { then(clip, turn) }
         }
     }
 }
