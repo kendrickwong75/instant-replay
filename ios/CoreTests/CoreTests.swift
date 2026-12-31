@@ -74,7 +74,7 @@ final class LensTests: XCTestCase {
         XCTAssertEqual(phone.menu.filter(phone.isMainLensOnly).map(\.label), ["4K · 120 fps"])
         let chosen = phone.menu.first { $0.label == "4K · 120 fps" }!
         let used = phone.source(for: chosen, zoom: 0.5, current: .main).mode
-        XCTAssertEqual(LensPlan.notice(chosen: chosen, used: used), "Ultrawide has no 4K · 120 fps. Using 1080p · 120 fps.")
+        XCTAssertEqual(LensPlan.notice(chosen: chosen, used: used), "Ultrawide has no 4K · 120 fps.\nUsing 1080p · 120 fps.")
         XCTAssertEqual(phone.source(for: chosen, zoom: 1, current: .ultraWide).mode, chosen)
         let same = phone.source(for: phone.menu[0], zoom: 0.5, current: .main)
         XCTAssertEqual(same.lens, .ultraWide)

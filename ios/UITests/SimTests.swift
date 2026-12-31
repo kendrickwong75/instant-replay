@@ -105,13 +105,13 @@ final class SimTests: XCTestCase {
             let c = scale.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             c.press(forDuration: 0.05, thenDragTo: c.withOffset(CGVector(dx: marks * 14 + (marks < 0 ? -7 : 7), dy: 0)))
         }
-        func label(_ text: String) -> Bool { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", text)).firstMatch.exists }
+        func label(_ text: String) -> Bool { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", text)).firstMatch.waitForExistence(timeout: 8) }
         func zoom() -> String { scale.value as? String ?? "" }
         func notice(_ text: String) -> Bool { app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", text)).firstMatch.waitForExistence(timeout: 2) }
         func pick(_ now: String, _ next: String) { touch(now + "  ▾"); sleep(1); shot("m-\(next.prefix(9))"); b(next).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); sleep(2) }
         check(label("1080p · 240 fps") && zoom() == "1×", "main lens at 240: \(zoom())")
         scale.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        check(notice("Ultrawide has no 1080p · 240 fps. Using 1080p · 120 fps."), "says what changed"); shot("20-notice"); check(!app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Ultrawide has'")).firstMatch.frame.intersects(scale.frame), "message is clear of the scale")
+        check(notice("Ultrawide has no 1080p · 240 fps.\nUsing 1080p · 120 fps."), "says what changed"); shot("20-notice"); check(!app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Ultrawide has'")).firstMatch.frame.intersects(scale.frame), "message is clear of the scale")
         check(label("1080p · 120 fps") && zoom() == "0.5×", "ultrawide at 120: \(zoom())")
         scale.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); sleep(2)
         check(label("1080p · 240 fps") && zoom() == "1×", "240 is restored"); check(!notice("Ultrawide has no"), "old message is gone")

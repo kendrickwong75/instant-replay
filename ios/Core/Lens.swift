@@ -61,7 +61,7 @@ struct LensPlan {
 
     /// Tells the user what changed. Nil if nothing did.
     static func notice(chosen: CameraMode, used: CameraMode) -> String? {
-        used.looksLike(chosen) ? nil : "Ultrawide has no \(chosen.label). Using \(used.label)."
+        used.looksLike(chosen) ? nil : "Ultrawide has no \(chosen.label).\nUsing \(used.label)."
     }
 
     func zoomRange(on lens: Lens, canChangeLens: Bool) -> ClosedRange<Double> {
