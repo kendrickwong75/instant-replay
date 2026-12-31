@@ -36,6 +36,65 @@ final class CameraModeTests: XCTestCase {
     }
 }
 
+final class LensTests: XCTestCase {
+    private func format(_ height: Int, _ fps: Int) -> FormatInfo {
+        FormatInfo(width: height * 16 / 9, height: height, maxFps: fps, isBinned: false)
+    }
+
+    /// The combined camera stops at 60 fps and the ultrawide lens at 120 fps.
+    private var plan: LensPlan {
+        LensPlan(main: [format(1080, 60), format(1080, 240), format(2160, 60)],
+                 ultraWide: [format(1080, 60), format(1080, 120)], both: [format(1080, 60)])
+    }
+    private var fast: CameraMode { plan.menu[0] }
+
+    func testSixtyFpsZoomsThroughAllLensesAlsoWhileRecording() {
+        let chosen = plan.menu.first { $0.fps == 60 && $0.height == 1080 }!
+        for zoom in [0.5, 0.9, 1, 4] { XCTAssertEqual(plan.source(for: chosen, zoom: zoom, current: .both).lens, .both) }
+        XCTAssertEqual(plan.zoomRange(on: .both, canChangeLens: false), 0.5...8)
+        XCTAssertEqual(plan.factor(zoom: 0.5, on: .both), 1)
+        XCTAssertEqual(plan.factor(zoom: 1, on: .both), 2)
+    }
+
+    func testFastModeChangesTheLensAndUsesItsBestRate() {
+        XCTAssertEqual(plan.source(for: fast, zoom: 1, current: nil), Source(lens: .main, mode: fast))
+        let wide = plan.source(for: fast, zoom: 0.5, current: .main)
+        XCTAssertEqual(wide.lens, .ultraWide)
+        XCTAssertEqual(wide.mode.fps, 120)
+        XCTAssertEqual(wide.mode.formatIndex, 1)
+        XCTAssertEqual(plan.source(for: fast, zoom: 1, current: .ultraWide).mode.fps, 240)
+    }
+
+    func testSmallMovementsDoNotChangeTheLens() {
+        XCTAssertEqual(plan.source(for: fast, zoom: 0.97, current: .main).lens, .main)
+        XCTAssertEqual(plan.source(for: fast, zoom: 0.97, current: .ultraWide).lens, .ultraWide)
+    }
+
+    func testTheLensStaysTheSameWhileRecording() {
+        XCTAssertEqual(plan.zoomRange(on: .main, canChangeLens: false), 1...8)
+        XCTAssertEqual(plan.zoomRange(on: .ultraWide, canChangeLens: false), 0.5...8)
+        XCTAssertEqual(plan.zoomRange(on: .main, canChangeLens: true), 0.5...8)
+        XCTAssertEqual(plan.factor(zoom: 0.97, on: .main), 1)
+    }
+
+    func testUltraWideWithoutTheChosenSizeUses1080p() {
+        let large = plan.menu.first { $0.height == 2160 }!
+        let wide = plan.source(for: large, zoom: 0.5, current: .main).mode
+        XCTAssertEqual([wide.height, wide.fps], [1080, 60])
+    }
+
+    func testPhonesWithoutUltraWideOnlyZoomIn() {
+        let old = LensPlan(main: [format(1080, 240)])
+        XCTAssertEqual(old.zoomRange(on: .main, canChangeLens: true), 1...8)
+        XCTAssertEqual(old.presets, [1])
+        XCTAssertEqual(old.source(for: old.menu[0], zoom: 0.5, current: .main).lens, .main)
+    }
+
+    func testZoomLabels() {
+        XCTAssertEqual([0.5, 0.96, 1, 1.26, 8].map(LensPlan.label), ["0.5×", "1×", "1×", "1.3×", "8×"])
+    }
+}
+
 final class RecordingClockTests: XCTestCase {
     func testPauseIsRemovedAndResumesOnAKeyframe() {
         var clock = RecordingClock(fps: 100, maxUs: .max)

@@ -8,8 +8,12 @@ jobs:
   sim:
     runs-on: macos-15
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [testEverything, testLenses]
     steps:
       - uses: actions/checkout@v4
       - run: cd ios && swift test 2>&1 | grep -E 'error|Executed|failed'
-      - run: bash ios/sim/run.sh
+      - run: bash ios/sim/run.sh ${{ matrix.test }}
         if: always()

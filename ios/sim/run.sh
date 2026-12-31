@@ -12,10 +12,10 @@ A="-project InstantReplay.xcodeproj -scheme Sim -destination id=$ID -derivedData
 xcodebuild build-for-testing $A > /tmp/test.log 2>&1
 P=/tmp/dd/Build/Products/Debug-iphonesimulator/InstantReplay.app; B=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' $P/Info.plist)
 xcrun simctl install $ID $P; xcrun simctl privacy $ID grant photos $B; echo "RES grant $? $B"
-xcodebuild test-without-building $A >> /tmp/test.log 2>&1; echo "RES xcodebuild exit $?"
+xcodebuild test-without-building $A -only-testing:SimTests/SimTests/$1 >> /tmp/test.log 2>&1; echo "RES xcodebuild exit $?"
 grep -E 'error:|warning: .*App/|^RES|SIM |TEST (SUCC|FAIL)|crash' /tmp/test.log | sort -u | cut -c1-300 | head -80; grep '^RES' /tmp/test.log
 BID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' /tmp/dd/Build/Products/Debug-iphonesimulator/InstantReplay.app/Info.plist)
 D=$(xcrun simctl get_app_container $ID $BID data); ls -la "$D/Documents" | sed 's/^/RES /'
 swiftc -suppress-warnings sim/check.swift -o /tmp/check && /tmp/check "$D"/Documents/*.{jpg,mov}
-sed "s/^/RES log /" "$D/Documents/log.txt"; find ~/Library/Developer/CoreSimulator/Devices/$ID/data/Media/DCIM -type f | sed "s/^/RES dcim /"; find ~/Library/Developer/CoreSimulator/Devices/$ID/data/Media/DCIM -type f -newer /tmp/dd/Build/Products \( -iname "*.mov" -o -iname "*.jpg" \) -exec /tmp/check {} +
+sed 's/^/RES lens /' /tmp/simlens.txt
 cd /tmp/simshots; for f in *.jpg; do sips -Z 900 $f > /dev/null; done; tar cz . | base64 -b 76 | sed 's/^/B64 /'

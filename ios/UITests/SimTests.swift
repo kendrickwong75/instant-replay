@@ -92,4 +92,38 @@ final class SimTests: XCTestCase {
         details.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); sleep(1)
         check(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'measured'")).firstMatch.exists || app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Only'")).firstMatch.exists, "details shown"); shot("13-details")
     }
+
+    func testLenses() {
+        continueAfterFailure = true
+        app.launchEnvironment["LENSES"] = "1"
+        app.launch()
+        check(b("Start recording").waitForExistence(timeout: 20), "starts"); sleep(2)
+        let live = app.descendants(matching: .any)["Live picture"].firstMatch
+        let wide = b("Ultrawide lens"), main = b("Main lens")
+        func label(_ fps: Int) -> Bool { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "1080p · \(fps) fps")).firstMatch.exists }
+        func zoom() -> String { (wide.value as? String ?? "") + (main.value as? String ?? "") }
+        check(label(120) && zoom() == "1×", "main lens at 120: \(zoom())"); shot("20-main")
+        touch("Ultrawide lens"); sleep(2)
+        check(label(60) && zoom() == "0.5×", "ultrawide lens at 60: \(zoom())"); shot("21-wide")
+        live.pinch(withScale: 4, velocity: 3); sleep(2)
+        check(label(120) && zoom() != "1×" && main.isSelected, "pinch in returns to 120: \(zoom())"); shot("22-in")
+        live.pinch(withScale: 0.1, velocity: -3); sleep(2)
+        check(label(60) && wide.isSelected, "pinch out: \(zoom())"); shot("23-out")
+        touch("Main lens"); sleep(2); check(label(120) && zoom() == "1×", "back to main")
+        b("Start recording").tap(); sleep(2)
+        check(!wide.isEnabled, "ultrawide is off while recording at 120"); shot("24-rec")
+        live.pinch(withScale: 0.3, velocity: -3); sleep(1); check(zoom() == "1×", "pinch out stays at 1: \(zoom())")
+        live.pinch(withScale: 2, velocity: 2); sleep(1); check(zoom() != "1×" && b("Stop recording").exists, "zooms in while recording: \(zoom())")
+        b("Stop recording").tap(); check(b("Delete last").waitForExistence(timeout: 15), "saved")
+        touch("1080p · 120 fps  ▾"); sleep(1); touch("1080p · 60 fps"); sleep(2)
+        check(label(60), "60 fps chosen")
+        b("Start recording").tap(); sleep(2)
+        touch("Ultrawide lens"); sleep(2)
+        check(zoom() == "0.5×" && b("Stop recording").exists, "60 fps changes the lens while recording: \(zoom())")
+        XCUIDevice.shared.orientation = .landscapeLeft; sleep(2); shot("25-sideways")
+        live.pinch(withScale: 1.5, velocity: 1); sleep(1); check(zoom() != "0.5×", "sideways pinch: \(zoom())")
+        let a = wide.frame, c = b("Stop recording").frame, l = b("Shorter replay").frame
+        check(!a.intersects(c) && !a.intersects(l), "nothing overlaps \(a) \(l) \(c)")
+        b("Stop recording").tap(); check(b("Delete last").waitForExistence(timeout: 15), "saved again"); shot("26-end")
+    }
 }

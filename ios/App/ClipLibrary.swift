@@ -51,9 +51,7 @@ enum ClipLibrary {
     }
 
     private static func move(_ url: URL, _ type: PHAssetResourceType) async throws -> SavedClip.Place {
-        var log = "status \(PHPhotoLibrary.authorizationStatus(for: .readWrite).rawValue) \(url.lastPathComponent)"
-        do { if canUsePhotos { return .photos(try await addToPhotos(url, type)) } } catch { log += " error \(error)" }
-        try? (((try? String(contentsOf: fileURL("log.txt"), encoding: .utf8)) ?? "") + log + "\n").write(to: fileURL("log.txt"), atomically: true, encoding: .utf8)
+        if canUsePhotos, let id = try? await addToPhotos(url, type) { return .photos(id) }
         try files.moveItem(at: url, to: fileURL(url.lastPathComponent))
         return .files
     }

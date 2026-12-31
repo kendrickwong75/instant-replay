@@ -30,7 +30,7 @@ struct CornerControls<Message: View>: View {
                 message.frame(maxWidth: 300).placed(at: corner.isLeft ? .bottomTrailing : .bottomLeading)
 
                 VStack(alignment: corner.isLeft ? .leading : .trailing, spacing: 12) {
-                    if !corner.isTop { ReplayLengthControl(model: model) }
+                    if !corner.isTop { zoomAndLength }
                     HStack(spacing: 12) {
                         if corner.isLeft {
                             record(in: space.size)
@@ -42,12 +42,20 @@ struct CornerControls<Message: View>: View {
                             record(in: space.size)
                         }
                     }
-                    if corner.isTop { ReplayLengthControl(model: model) }
+                    if corner.isTop { zoomAndLength }
                 }
                 .placed(at: corner.alignment)
                 .offset(moved)
             }
             .padding(Self.edge)
+        }
+    }
+
+    private var zoomAndLength: some View {
+        HStack(spacing: 12) {
+            if !model.corner.isLeft { ZoomControl(model: model) }
+            ReplayLengthControl(model: model)
+            if model.corner.isLeft { ZoomControl(model: model) }
         }
     }
 

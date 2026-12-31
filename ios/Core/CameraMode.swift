@@ -20,6 +20,14 @@ struct CameraMode: Hashable, Codable {
     /// Every 15th frame is a keyframe, which costs extra, so these rates are higher than usual.
     var bitRate: Int { min(max(width * height * fps / 10, 20_000_000), 80_000_000) }
 
+    /// The simplest format that reaches this rate. It usually has the best picture.
+    static func match(_ formats: [FormatInfo], height: Int, fps: Int) -> CameraMode? {
+        formats.enumerated()
+            .filter { $1.height == height && $1.width * 9 == height * 16 && $1.maxFps >= fps }
+            .min { a, b in (a.element.maxFps, a.element.isBinned ? 1 : 0) < (b.element.maxFps, b.element.isBinned ? 1 : 0) }
+            .map { CameraMode(width: $1.width, height: height, fps: fps, formatIndex: $0) }
+    }
+
     /// The default first: 1080p at its fastest rate, then 1080p at 60 fps, then larger sizes
     /// that reach at least 60 fps. Sizes below 1080p are never offered.
     static func menu(from formats: [FormatInfo]) -> [CameraMode] {
@@ -36,12 +44,7 @@ struct CameraMode: Hashable, Codable {
                 (a.element.maxFps, a.element.isBinned ? 0 : 1) < (b.element.maxFps, b.element.isBinned ? 0 : 1)
             }!
             var modes = [mode(fastest, fps: fastest.element.maxFps)]
-            // The slowest format that still reaches 60 fps usually has the best picture.
-            if fastest.element.maxFps > 60, let standard = sameSize.filter({ $0.element.maxFps >= 60 }).min(by: { a, b in
-                (a.element.maxFps, a.element.isBinned ? 1 : 0) < (b.element.maxFps, b.element.isBinned ? 1 : 0)
-            }) {
-                modes.append(mode(standard, fps: 60))
-            }
+            if fastest.element.maxFps > 60, let standard = match(formats, height: height, fps: 60) { modes.append(standard) }
             return modes
         }
     }
