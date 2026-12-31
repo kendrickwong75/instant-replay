@@ -1,0 +1,255 @@
+import AVFoundation
+import Photos
+import UIKit
+
+/// Everything the screen shows, and everything it can do.
+@MainActor
+final class AppModel: ObservableObject {
+    enum Status { case needsPermission, starting, ready, recording, paused, saving, failed }
+    enum Heat { case ok, hot }
+
+    @Published private(set) var status = Status.starting
+    @Published private(set) var mode: CameraMode?
+    @Published private(set) var menu: [CameraMode] = []
+    @Published private(set) var readings = CameraEngine.Readings()
+    @Published private(set) var hasSound = true
+    @Published private(set) var heat = Heat.ok
+    @Published private(set) var lastClip: SavedClip?
+    @Published private(set) var message: String?
+    @Published private(set) var replaySeconds: Int
+    /// How far the live picture is turned on screen, clockwise.
+    @Published private(set) var liveTurn = 90.0
+
+    let replay = ReplayModel()
+    let engine = CameraEngine()
+    let preview = AVCaptureVideoPreviewLayer()
+
+    private let settings = UserDefaults.standard
+    private var rotation: AVCaptureDevice.RotationCoordinator?
+    private var rotationObserver: NSKeyValueObservation?
+    private var didRecover = false
+    private var isInBackground = false
+    /// The camera is closed or broken, and must be opened again.
+    private var needsOpening = true
+    private var backgroundTask = UIBackgroundTaskIdentifier.invalid
+
+    var isRecording: Bool { status == .recording || status == .paused }
+    var nearLimit: Bool { isRecording && readings.limitUs - readings.recordedUs < 30_000_000 }
+    var fpsIsLow: Bool { mode.map { readings.fps > 0 && readings.fps < Double($0.fps) * 0.9 } ?? false }
+
+    init() {
+        let saved = settings.integer(forKey: "replay_seconds")
+        replaySeconds = saved == 0 ? 5 : min(max(saved, 1), 30)
+        preview.session = engine.session
+        engine.setReplaySeconds(replaySeconds)
+        engine.onEvent = { [weak self] event in
+            MainActor.assumeIsolated { self?.handle(event) }
+        }
+        NotificationCenter.default.addObserver(
+            forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkHeat() }
+        }
+        checkHeat()
+    }
+
+    // MARK: Opening and closing
+
+    /// The app became visible.
+    func appear() {
+        isInBackground = false
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized: open()
+        default: status = .needsPermission
+        }
+    }
+
+    /// Asks for everything at once, so no question can interrupt a recording later.
+    func askPermissions() {
+        let wasAskedBefore = AVCaptureDevice.authorizationStatus(for: .video) != .notDetermined
+        Task {
+            let camera = await AVCaptureDevice.requestAccess(for: .video)
+            _ = await AVCaptureDevice.requestAccess(for: .audio)
+            _ = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+            if camera {
+                open()
+            } else if wasAskedBefore, let url = URL(string: UIApplication.openSettingsURLString) {
+                // iOS shows its own question only once. After that, only Settings can change the answer.
+                _ = await UIApplication.shared.open(url)
+            }
+        }
+    }
+
+    private func open() {
+        guard needsOpening, !isRecording, status != .saving else { return }
+        needsOpening = false
+        status = .starting
+        Task {
+            if !didRecover {
+                didRecover = true
+                message = await ClipLibrary.recoverInterrupted()
+            }
+            lastClip = ClipLibrary.lastSaved() // it may have been deleted in Photos
+            guard !isInBackground else {
+                needsOpening = true
+                return
+            }
+            let saved = settings.data(forKey: "mode").flatMap { try? JSONDecoder().decode(CameraMode.self, from: $0) }
+            engine.start(preferred: saved)
+        }
+    }
+
+    /// iOS does not let apps use the camera in the background, so save what there is.
+    func disappear() {
+        isInBackground = true
+        needsOpening = true
+        replay.close()
+        if isRecording || status == .saving, backgroundTask == .invalid {
+            // Ask for time to complete the file.
+            backgroundTask = UIApplication.shared.beginBackgroundTask { [weak self] in
+                MainActor.assumeIsolated { self?.endBackgroundTask() }
+            }
+        }
+        engine.stopRecording(reason: "Stopped: the app was closed or in the background.")
+        engine.stop()
+    }
+
+    private func endBackgroundTask() {
+        guard backgroundTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backgroundTask)
+        backgroundTask = .invalid
+    }
+
+    // MARK: Engine
+
+    private func handle(_ event: CameraEngine.Event) {
+        switch event {
+        case .ready(let newMode, let newMenu):
+            mode = newMode
+            menu = newMenu
+            if !isRecording && status != .saving { status = .ready }
+            followRotation()
+        case .failed(let text):
+            message = text
+            needsOpening = true
+            if !isRecording && status != .saving { status = .failed }
+        case .recording(let paused):
+            status = paused ? .paused : .recording
+            keepScreenOn(true)
+        case .readings(let new):
+            readings = new
+        case .finished(let file, let reason):
+            keepScreenOn(false)
+            status = .saving
+            Task { await save(file, reason: reason) }
+        }
+    }
+
+    private func save(_ file: URL?, reason: String?) async {
+        var texts = [reason]
+        if let file {
+            do {
+                let clip = try await ClipLibrary.save(file)
+                lastClip = clip
+                texts.append(clip.place == .files ? "Saved in the Files app: \(clip.name)" : "Saved to Photos.")
+            } catch {
+                texts.append("Could not save the video: \(error.localizedDescription)")
+            }
+        }
+        message = texts.compactMap { $0 }.joined(separator: " ")
+        status = .ready
+        endBackgroundTask()
+        // The user may have come back while this was saving.
+        if !isInBackground { open() }
+    }
+
+    private func keepScreenOn(_ on: Bool) { UIApplication.shared.isIdleTimerDisabled = on }
+
+    private func followRotation() {
+        guard rotation == nil, let device = engine.device else { return applyRotation() }
+        let coordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: preview)
+        rotation = coordinator
+        rotationObserver = coordinator.observe(\.videoRotationAngleForHorizonLevelPreview) { [weak self] _, _ in
+            guard let self else { return }
+            DispatchQueue.main.async { self.applyRotation() }
+        }
+        applyRotation()
+    }
+
+    private func applyRotation() {
+        guard let angle = rotation?.videoRotationAngleForHorizonLevelPreview else { return }
+        liveTurn = angle
+        if let connection = preview.connection, connection.isVideoRotationAngleSupported(angle) {
+            connection.videoRotationAngle = angle
+        }
+    }
+
+    private func checkHeat() {
+        let state = ProcessInfo.processInfo.thermalState
+        heat = state == .serious || state == .critical ? .hot : .ok
+        if state == .critical { engine.stopRecording(reason: "Stopped: the phone is too hot. Let it cool down.") }
+    }
+
+    // MARK: Buttons
+
+    func recordOrStop() {
+        if isRecording { return engine.stopRecording(reason: nil) }
+        guard status == .ready else { return }
+        guard ProcessInfo.processInfo.thermalState != .critical else {
+            message = "The phone is too hot to record. Let it cool down."
+            return
+        }
+        do {
+            message = nil
+            hasSound = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+            engine.startRecording(
+                to: try ClipLibrary.newRecordingURL(),
+                turnDegrees: Double(rotation?.videoRotationAngleForHorizonLevelCapture ?? 90))
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    func pauseOrResume() { engine.setPaused(status == .recording) }
+
+    func choose(_ newMode: CameraMode) {
+        guard status == .ready, newMode != mode else { return }
+        settings.set(try? JSONEncoder().encode(newMode), forKey: "mode")
+        engine.change(to: newMode)
+    }
+
+    func changeReplayLength(by seconds: Int) {
+        replaySeconds = min(max(replaySeconds + seconds, 1), 30)
+        settings.set(replaySeconds, forKey: "replay_seconds")
+        engine.setReplaySeconds(replaySeconds)
+    }
+
+    /// Opens the replay, or jumps to the latest video if it is already open.
+    func openReplay() {
+        engine.snapshot { [weak self] clip in
+            MainActor.assumeIsolated {
+                guard let self, let clip, !self.isInBackground else { return }
+                self.replay.open(clip, turnDegrees: self.liveTurn)
+            }
+        }
+    }
+
+    /// Also clears the replay, which can still hold the end of that video.
+    func deleteLastClip() {
+        guard let clip = lastClip, !isRecording else { return }
+        Task {
+            do {
+                try await ClipLibrary.delete(clip)
+                replay.close()
+                engine.clearReplay()
+                message = "Deleted the last video."
+            } catch {
+                let answeredNo = (error as? PHPhotosError)?.code == .userCancelled
+                message = answeredNo ? nil : "Could not delete the last video."
+            }
+            lastClip = ClipLibrary.lastSaved()
+        }
+    }
+
+    func dismissMessage() { message = nil }
+}

@@ -1,0 +1,329 @@
+import AVFoundation
+
+/// Runs the camera, the encoder, the recording and the replay buffer.
+///
+///     camera -> encoder -+-> video file
+///                        +-> replay buffer
+///
+/// The encoder runs all the time and its output is used only while recording, so recording and
+/// resuming start without delay.
+final class CameraEngine: NSObject {
+    struct Readings {
+        var fps = 0.0
+        var recordedUs: Int64 = 0
+        var limitUs = Int64.max
+        var replayUs: Int64 = 0
+    }
+
+    enum Event {
+        case ready(CameraMode, menu: [CameraMode])
+        case failed(String)
+        case recording(paused: Bool)
+        case readings(Readings)
+        /// `file` is nil if nothing was saved. `reason` is set if the user did not stop it.
+        case finished(file: URL?, reason: String?)
+    }
+
+    private final class Recording {
+        var clock: RecordingClock
+        let url: URL
+        let turnDegrees: Double
+        let withSound: Bool
+        /// Created with the first frame, because it needs the encoder's format.
+        var writer: RecordingWriter?
+        /// Sound that is ahead of the video.
+        var waitingSound: [CMSampleBuffer] = []
+
+        init(clock: RecordingClock, url: URL, turnDegrees: Double, withSound: Bool) {
+            self.clock = clock
+            self.url = url
+            self.turnDegrees = turnDegrees
+            self.withSound = withSound
+        }
+    }
+
+    let session = AVCaptureSession()
+    private(set) var device: AVCaptureDevice?
+    /// Called on the main queue.
+    var onEvent: (Event) -> Void = { _ in }
+
+    /// Starts, stops and configures the camera, which can take a second.
+    private let sessionQueue = DispatchQueue(label: "camera-setup")
+    /// Receives camera pictures and must never wait.
+    private let videoQueue = DispatchQueue(label: "camera-video", qos: .userInteractive)
+    /// Everything about recording and the replay buffer happens here, so it needs no locks.
+    private let mediaQueue = DispatchQueue(label: "media", qos: .userInitiated)
+
+    private let videoOutput = AVCaptureVideoDataOutput()
+    private let soundOutput = AVCaptureAudioDataOutput()
+
+    // sessionQueue only
+    private var menu: [CameraMode] = []
+    private var isConfigured = false
+
+    // videoQueue only
+    private var encoder: VideoEncoder?
+    private var forceKeyframe = false
+
+    // mediaQueue only
+    private var mode: CameraMode?
+    private var recording: Recording?
+    private var replay = ReplayBuffer<CMSampleBuffer>(maxBytes: 350_000_000, lengthUs: 5_000_000)
+    private var meter = FpsMeter()
+    private var lastReadingsUs: Int64 = 0
+    private var lastStorageCheckUs: Int64 = 0
+    private var limitUs = Int64.max
+
+    override init() {
+        super.init()
+        let center = NotificationCenter.default
+        center.addObserver(forName: AVCaptureSession.wasInterruptedNotification, object: session, queue: nil) { [weak self] _ in
+            self?.stopRecording(reason: "Stopped: iOS paused the camera, for example for a call or another app.")
+        }
+        center.addObserver(forName: AVCaptureSession.runtimeErrorNotification, object: session, queue: nil) { [weak self] note in
+            let error = note.userInfo?[AVCaptureSessionErrorKey] as? Error
+            self?.stopRecording(reason: "Stopped: the camera had a problem.")
+            self?.send(.failed(error?.localizedDescription ?? "The camera stopped."))
+        }
+    }
+
+    private func send(_ event: Event) {
+        DispatchQueue.main.async { self.onEvent(event) }
+    }
+
+    // MARK: Camera
+
+    /// Opens the camera, or reopens it after the app was in the background.
+    func start(preferred: CameraMode?) {
+        sessionQueue.async { [self] in
+            do {
+                if !isConfigured { try configure() }
+                guard let first = menu.first else { throw MediaError("this camera cannot record 1080p") }
+                try use(menu.first { $0 == preferred } ?? first)
+                session.startRunning()
+            } catch {
+                send(.failed(error.localizedDescription))
+            }
+        }
+    }
+
+    func stop() {
+        sessionQueue.async { [self] in
+            session.stopRunning()
+            videoQueue.sync { encoder = nil } // iOS breaks encoders of apps in the background
+        }
+    }
+
+    /// Must not be called while recording.
+    func change(to mode: CameraMode) {
+        sessionQueue.async { [self] in
+            do {
+                try use(mode)
+            } catch {
+                send(.failed(error.localizedDescription))
+            }
+        }
+    }
+
+    private func configure() throws {
+        guard let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) else {
+            throw MediaError("no camera found")
+        }
+        session.beginConfiguration()
+        defer { session.commitConfiguration() }
+        let input = try AVCaptureDeviceInput(device: camera)
+        guard session.canAddInput(input) else { throw MediaError("the camera is not available") }
+        session.addInput(input)
+
+        videoOutput.videoSettings = [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        ]
+        videoOutput.alwaysDiscardsLateVideoFrames = false // a short delay is better than a missing frame
+        videoOutput.setSampleBufferDelegate(self, queue: videoQueue)
+        guard session.canAddOutput(videoOutput) else { throw MediaError("the camera cannot deliver video") }
+        session.addOutput(videoOutput)
+
+        // A video without sound is better than no video, so problems here are not errors.
+        if AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
+           let microphone = AVCaptureDevice.default(for: .audio),
+           let soundInput = try? AVCaptureDeviceInput(device: microphone),
+           session.canAddInput(soundInput), session.canAddOutput(soundOutput) {
+            session.addInput(soundInput)
+            soundOutput.setSampleBufferDelegate(self, queue: mediaQueue)
+            session.addOutput(soundOutput)
+        }
+
+        device = camera
+        // Unusable formats keep their place in the list, so positions still match the camera's.
+        menu = CameraMode.menu(from: camera.formats.map { format in
+            let size = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
+            let usable = CMFormatDescriptionGetMediaSubType(format.formatDescription)
+                == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+            return FormatInfo(
+                width: usable ? Int(size.width) : 0, height: usable ? Int(size.height) : 0,
+                maxFps: Int((format.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 0).rounded()),
+                isBinned: format.isVideoBinned)
+        })
+        isConfigured = true
+    }
+
+    private func use(_ mode: CameraMode) throws {
+        guard let device else { throw MediaError("no camera found") }
+        try device.lockForConfiguration()
+        device.activeFormat = device.formats[mode.formatIndex]
+        let frameTime = CMTime(value: 1, timescale: CMTimeScale(mode.fps))
+        device.activeVideoMinFrameDuration = frameTime
+        device.activeVideoMaxFrameDuration = frameTime // no slower in the dark either
+        device.unlockForConfiguration()
+
+        let newEncoder = try VideoEncoder(mode: mode, onFrame: { [weak self] sample in
+            guard let self else { return }
+            self.mediaQueue.async { self.handle(video: sample) }
+        }, onError: { [weak self] status in
+            self?.stopRecording(reason: "Stopped: the video encoder failed (error \(status)).")
+        })
+        videoQueue.sync { encoder = newEncoder }
+        mediaQueue.async { [self] in
+            self.mode = mode
+            meter = FpsMeter()
+        }
+        send(.ready(mode, menu: menu))
+    }
+
+    // MARK: Recording
+
+    /// `turnDegrees` is how far the camera picture must turn clockwise to be upright.
+    func startRecording(to url: URL, turnDegrees: Double) {
+        let withSound = !soundOutput.connections.isEmpty
+        mediaQueue.async { [self] in
+            guard recording == nil, let mode else { return }
+            limitUs = RecordingLimit.remainingUs(freeBytes: Self.freeBytes(), bitRate: mode.bitRate)
+            guard limitUs >= RecordingLimit.minStartUs else {
+                return send(.finished(file: nil, reason: "Could not start: storage is almost full."))
+            }
+            replay.clear()
+            recording = Recording(
+                clock: RecordingClock(fps: mode.fps, maxUs: limitUs), url: url,
+                turnDegrees: turnDegrees, withSound: withSound)
+            requestKeyframe()
+            send(.recording(paused: false))
+        }
+    }
+
+    func setPaused(_ paused: Bool) {
+        mediaQueue.async { [self] in
+            guard let recording else { return }
+            if paused {
+                recording.clock.pause()
+            } else {
+                recording.clock.resume()
+                requestKeyframe()
+            }
+            send(.recording(paused: paused))
+        }
+    }
+
+    /// `reason` is nil if the user stopped it. Safe to call when nothing is being recorded.
+    func stopRecording(reason: String?) {
+        mediaQueue.async { [self] in
+            guard let ended = recording else { return }
+            recording = nil
+            guard let writer = ended.writer else { return send(.finished(file: nil, reason: reason)) }
+            writer.finish(on: mediaQueue) { self.send(.finished(file: ended.url, reason: reason)) }
+        }
+    }
+
+    private func requestKeyframe() {
+        videoQueue.async { self.forceKeyframe = true }
+    }
+
+    private func handle(video sample: CMSampleBuffer) {
+        let timeUs = sample.timeUs
+        meter.add(timeUs)
+        if abs(timeUs - lastReadingsUs) > 250_000 {
+            lastReadingsUs = timeUs
+            checkStorage(timeUs)
+            send(.readings(Readings(
+                fps: meter.fps, recordedUs: recording?.clock.recordedUs ?? 0,
+                limitUs: limitUs, replayUs: replay.availableUs)))
+        }
+
+        guard let active = recording, let mode else { return }
+        let isKeyframe = sample.isKeyframe
+        if let fileUs = active.clock.accept(timeUs, isKeyframe: isKeyframe) {
+            do {
+                let moved = try sample.moved(toUs: fileUs, duration: CMTime(value: 1, timescale: CMTimeScale(mode.fps)))
+                if active.writer == nil, let format = CMSampleBufferGetFormatDescription(sample) {
+                    active.writer = try RecordingWriter(
+                        url: active.url, format: format, turnDegrees: active.turnDegrees, withSound: active.withSound)
+                }
+                try active.writer?.write(video: moved)
+                replay.add(EncodedFrame(
+                    data: moved, bytes: CMSampleBufferGetTotalSampleSize(moved), timeUs: fileUs, isKeyframe: isKeyframe))
+            } catch {
+                return stopRecording(reason: "Stopped: \(error.localizedDescription)")
+            }
+        }
+        writeDecidedSound(active)
+        if active.clock.limitReached { stopRecording(reason: "Stopped: storage is almost full.") }
+    }
+
+    /// Holds sound back until the video shows whether that moment is saved or paused.
+    private func writeDecidedSound(_ active: Recording) {
+        while let sound = active.waitingSound.first, active.clock.isDecided(soundUs: sound.timeUs) {
+            active.waitingSound.removeFirst()
+            let duration = CMSampleBufferGetDuration(sound)
+            guard let fileUs = active.clock.soundFileTime(sound.timeUs, durationUs: duration.microseconds) else { continue }
+            do {
+                // For sound, the duration in the timing is that of a single sample.
+                let samples = CMSampleBufferGetNumSamples(sound)
+                let one = CMTimeMultiplyByRatio(duration, multiplier: 1, divisor: Int32(max(samples, 1)))
+                try active.writer?.write(sound: sound.moved(toUs: fileUs, duration: one))
+            } catch {
+                return stopRecording(reason: "Stopped: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func checkStorage(_ timeUs: Int64) {
+        guard let active = recording, let mode, abs(timeUs - lastStorageCheckUs) > 3_000_000 else { return }
+        lastStorageCheckUs = timeUs
+        limitUs = active.clock.recordedUs + RecordingLimit.remainingUs(freeBytes: Self.freeBytes(), bitRate: mode.bitRate)
+        active.clock.maxUs = limitUs
+    }
+
+    private static func freeBytes() -> Int64 {
+        let values = try? URL.homeDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+        return values?.volumeAvailableCapacityForImportantUsage ?? 0
+    }
+
+    // MARK: Replay
+
+    func setReplaySeconds(_ seconds: Int) {
+        mediaQueue.async { self.replay.lengthUs = Int64(seconds) * 1_000_000 }
+    }
+
+    func clearReplay() {
+        mediaQueue.async { self.replay.clear() }
+    }
+
+    /// Nil if there is nothing to replay. `then` runs on the main queue.
+    func snapshot(then: @escaping (ReplayClip<CMSampleBuffer>?) -> Void) {
+        mediaQueue.async {
+            let clip = self.replay.snapshot()
+            DispatchQueue.main.async { then(clip) }
+        }
+    }
+}
+
+extension CameraEngine: AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate {
+    /// Video arrives on videoQueue, sound on mediaQueue.
+    func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
+        if output === videoOutput {
+            encoder?.encode(sample, forceKeyframe: forceKeyframe)
+            forceKeyframe = false
+        } else if let active = recording, active.withSound {
+            active.waitingSound.append(sample)
+        }
+    }
+}

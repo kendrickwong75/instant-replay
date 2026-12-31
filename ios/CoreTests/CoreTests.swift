@@ -1,0 +1,211 @@
+import XCTest
+@testable import ReplayCore
+
+final class CameraModeTests: XCTestCase {
+    private func format(_ width: Int, _ height: Int, _ fps: Int, binned: Bool = false) -> FormatInfo {
+        FormatInfo(width: width, height: height, maxFps: fps, isBinned: binned)
+    }
+
+    func testTypicalIPhone() {
+        let formats = [
+            format(1280, 720, 240), format(1920, 1080, 30), format(1920, 1080, 60),
+            format(1920, 1080, 120, binned: true), format(1920, 1080, 240, binned: true),
+            format(1920, 1440, 60), format(3840, 2160, 30), format(3840, 2160, 60), format(4032, 3024, 60),
+        ]
+        XCTAssertEqual(CameraMode.menu(from: formats), [
+            CameraMode(width: 1920, height: 1080, fps: 240, formatIndex: 4),
+            CameraMode(width: 1920, height: 1080, fps: 60, formatIndex: 2),
+            CameraMode(width: 3840, height: 2160, fps: 60, formatIndex: 7),
+        ])
+    }
+
+    func testSharpFormatWinsATie() {
+        let menu = CameraMode.menu(from: [format(1920, 1080, 60, binned: true), format(1920, 1080, 60)])
+        XCTAssertEqual(menu.map(\.formatIndex), [1])
+    }
+
+    func test4KAbove60AlsoOffers60() {
+        let menu = CameraMode.menu(from: [format(1920, 1080, 240), format(3840, 2160, 60), format(3840, 2160, 120)])
+        XCTAssertEqual(menu.map(\.label), ["1080p · 240 fps", "1080p · 60 fps", "4K · 120 fps", "4K · 60 fps"])
+        XCTAssertEqual(menu.map(\.formatIndex), [0, 0, 2, 1])
+    }
+
+    func testSlowCameraStillWorks() {
+        XCTAssertEqual(CameraMode.menu(from: [format(1920, 1080, 30), format(3840, 2160, 30)]).map(\.label), ["1080p · 30 fps"])
+        XCTAssertEqual(CameraMode.menu(from: []), [])
+    }
+}
+
+final class RecordingClockTests: XCTestCase {
+    func testPauseIsRemovedAndResumesOnAKeyframe() {
+        var clock = RecordingClock(fps: 100, maxUs: .max)
+        XCTAssertNil(clock.accept(90_000, isKeyframe: false))
+        XCTAssertTrue(clock.needsKeyframe)
+        XCTAssertEqual(clock.accept(100_000, isKeyframe: true), 0)
+        XCTAssertEqual(clock.accept(110_000, isKeyframe: false), 10_000)
+        XCTAssertFalse(clock.isDecided(soundUs: 115_000))
+        clock.pause()
+        XCTAssertFalse(clock.needsKeyframe)
+        XCTAssertNil(clock.accept(120_000, isKeyframe: true))
+        clock.resume()
+        XCTAssertNil(clock.accept(500_000, isKeyframe: false))
+        XCTAssertEqual(clock.accept(510_000, isKeyframe: true), 20_000)
+        XCTAssertEqual(clock.recordedUs, 30_000)
+        // Sound that waited until after the pause.
+        XCTAssertNil(clock.soundFileTime(90_000, durationUs: 5_000))
+        XCTAssertEqual(clock.soundFileTime(105_000, durationUs: 5_000), 5_000)
+        XCTAssertEqual(clock.soundFileTime(115_000, durationUs: 5_000), 15_000)
+        XCTAssertNil(clock.soundFileTime(125_000, durationUs: 5_000))
+        XCTAssertNil(clock.soundFileTime(505_000, durationUs: 5_000))
+        XCTAssertEqual(clock.soundFileTime(512_000, durationUs: 5_000), 22_000)
+    }
+
+    func testStopsAtTheLimit() {
+        var clock = RecordingClock(fps: 100, maxUs: 20_000)
+        XCTAssertEqual(clock.accept(0, isKeyframe: true), 0)
+        XCTAssertEqual(clock.accept(10_000, isKeyframe: false), 10_000)
+        XCTAssertNil(clock.accept(20_000, isKeyframe: false))
+        XCTAssertTrue(clock.limitReached)
+        XCTAssertEqual(clock.recordedUs, 20_000)
+    }
+
+    func testSoundStaysInSyncThroughManyPauses() {
+        var clock = RecordingClock(fps: 240, maxUs: .max)
+        var video: [Int64: Int64] = [:]
+        var sound: [(heard: Int64, saved: Int64)] = []
+        var waiting: [Int64] = []
+        var nextSound: Int64 = 3_000
+        for i in 0..<Int64(24_000) {
+            if i % 1400 == 600 { clock.pause() }
+            if i % 1400 == 900 { clock.resume() }
+            let now = i * 4_166
+            if let saved = clock.accept(now, isKeyframe: i % 15 == 0) { video[now] = saved }
+            while nextSound < now + 50_000 { waiting.append(nextSound); nextSound += 21_333 }
+            while let first = waiting.first, clock.isDecided(soundUs: first) {
+                waiting.removeFirst()
+                if let saved = clock.soundFileTime(first, durationUs: 21_333) { sound.append((first, saved)) }
+            }
+        }
+        XCTAssertGreaterThan(sound.count, 3_000)
+        for (a, b) in zip(sound, sound.dropFirst()) {
+            XCTAssertGreaterThanOrEqual(b.saved - a.saved, 20_333, "pieces must not overlap")
+            XCTAssertLessThan(b.saved - a.saved, 3 * 21_333, "no long silence after a pause")
+        }
+        for piece in sound {
+            let frame = piece.heard / 4_166 * 4_166
+            XCTAssertEqual(piece.heard - frame, piece.saved - video[frame]!)
+        }
+    }
+
+    func testStorageLimit() {
+        XCTAssertEqual(RecordingLimit.remainingUs(freeBytes: 200_000_000, bitRate: 50_000_000), 0)
+        let minutes = Double(RecordingLimit.remainingUs(freeBytes: 50_000_000_000, bitRate: 50_000_000)) / 60_000_000
+        XCTAssertEqual(minutes, 120.5, accuracy: 0.5)
+    }
+
+    func testFpsMeter() {
+        var meter = FpsMeter()
+        XCTAssertEqual(meter.fps, 0)
+        for i in 0..<Int64(1000) { meter.add(i * 1_000_000 / 240) }
+        XCTAssertEqual(meter.fps, 240, accuracy: 0.5)
+    }
+}
+
+final class ReplayTests: XCTestCase {
+    /// 100 fps, a keyframe every 10 frames, 1 byte per frame.
+    private func buffer(seconds: Int64, frames: Int, maxBytes: Int = .max) -> ReplayBuffer<Int> {
+        var buffer = ReplayBuffer<Int>(maxBytes: maxBytes, lengthUs: seconds * 1_000_000)
+        for i in 0..<frames { buffer.add(frame(i)) }
+        return buffer
+    }
+
+    private func frame(_ i: Int) -> EncodedFrame<Int> {
+        EncodedFrame(data: i, bytes: 1, timeUs: Int64(i) * 10_000, isKeyframe: i % 10 == 0)
+    }
+
+    func testShowsExactlyTheChosenLength() {
+        let clip = buffer(seconds: 5, frames: 2_005).snapshot()!
+        XCTAssertEqual(clip.visibleCount, 500)
+        XCTAssertTrue(clip.frames[0].isKeyframe)
+        XCTAssertEqual(clip.frames.last!.data, 2_004)
+        XCTAssertLessThan(clip.frames.count, 515)
+    }
+
+    func testClipSurvivesNewFramesAndClear() {
+        var buffer = buffer(seconds: 1, frames: 300)
+        let clip = buffer.snapshot()!
+        for i in 300..<900 { buffer.add(frame(i)) }
+        buffer.clear()
+        XCTAssertNil(buffer.snapshot())
+        XCTAssertEqual(buffer.availableUs, 0)
+        XCTAssertEqual(clip.frames.last!.data, 299)
+    }
+
+    func testLengthChangeAndMemoryLimit() {
+        var changed = buffer(seconds: 5, frames: 1_000)
+        changed.lengthUs = 2_000_000
+        XCTAssertEqual(changed.snapshot()!.visibleCount, 200)
+        XCTAssertLessThanOrEqual(buffer(seconds: 30, frames: 5_000, maxBytes: 400).snapshot()!.frames.count, 400)
+    }
+
+    func testFramesBeforeTheFirstKeyframeAreIgnored() {
+        var buffer = ReplayBuffer<Int>(maxBytes: .max, lengthUs: 1_000_000)
+        buffer.add(frame(5))
+        XCTAssertNil(buffer.snapshot())
+    }
+
+    func testStepsReachEveryFrameBothWaysAndDecodeLittle() throws {
+        let clip = buffer(seconds: 1, frames: 205).snapshot()!
+        var decodes = 0
+        let stepper = FrameStepper<Int, String>(clip: clip, groupsToKeep: 2) { group in
+            decodes += 1
+            XCTAssertEqual(group[0] % 10, 0, "must start at a keyframe")
+            return group.map { "picture \($0)" }
+        }
+        let all = Array(clip.firstVisible...clip.lastIndex)
+        for index in all + all.reversed() {
+            XCTAssertEqual(try stepper.image(at: index), "picture \(clip.frames[index].data)")
+        }
+        XCTAssertLessThanOrEqual(decodes, 2 * (all.count / 10 + 2))
+        decodes = 0
+        for _ in 0..<20 { // back and forth across a keyframe
+            _ = try stepper.image(at: 19)
+            _ = try stepper.image(at: 20)
+        }
+        XCTAssertLessThanOrEqual(decodes, 2)
+    }
+
+    func testBrokenFrameIsAnErrorNotACrash() {
+        let clip = buffer(seconds: 1, frames: 30).snapshot()!
+        let stepper = FrameStepper<Int, Int>(clip: clip, groupsToKeep: 1) { $0.map { $0 == 13 ? nil : $0 } }
+        XCTAssertThrowsError(try stepper.image(at: 13))
+        XCTAssertEqual(try stepper.image(at: 14), 14)
+    }
+
+    func testPlaybackPosition() {
+        let clip = buffer(seconds: 1, frames: 100).snapshot()!
+        XCTAssertEqual(clip.index(from: 10, afterUs: 0), 10)
+        XCTAssertEqual(clip.index(from: 10, afterUs: 25_000), 12)
+        XCTAssertEqual(clip.index(from: 10, afterUs: 99_000_000), 99)
+        XCTAssertEqual(clip.timeFromEndUs(98), -10_000)
+    }
+}
+
+final class ScreenTests: XCTestCase {
+    func testLayoutUsesTheSpace() {
+        let phone = SplitLayout.arrange(width: 390, height: 500, liveAspect: 9.0 / 16, replayAspect: 9.0 / 16)
+        XCTAssertEqual(phone.live.y, phone.replay.y)
+        XCTAssertGreaterThanOrEqual(phone.replay.x, phone.live.x + phone.live.width)
+        let wideVideoOnTallScreen = SplitLayout.arrange(width: 390, height: 500, liveAspect: 16.0 / 9, replayAspect: 16.0 / 9)
+        XCTAssertGreaterThanOrEqual(wideVideoOnTallScreen.replay.y, wideVideoOnTallScreen.live.y + wideVideoOnTallScreen.live.height)
+        XCTAssertEqual(wideVideoOnTallScreen.live.width, 390, accuracy: 0.01)
+    }
+
+    func testTimeText() {
+        XCTAssertEqual(TimeText.clock(75_900_000), "1:15")
+        XCTAssertEqual(TimeText.clock(3_605_000_000), "1:00:05")
+        XCTAssertEqual(TimeText.offset(-3_217_000), "-3.217 s")
+        XCTAssertEqual(TimeText.offset(0), "0.000 s")
+        XCTAssertEqual(TimeText.offset(-8_333), "-0.008 s")
+    }
+}

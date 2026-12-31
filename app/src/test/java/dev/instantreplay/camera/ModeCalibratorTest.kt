@@ -1,0 +1,46 @@
+package dev.instantreplay.camera
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class ModeCalibratorTest {
+    private fun mode(w: Int, h: Int, fps: Int) = CameraMode("0", w, h, fps, fps > 60)
+
+    @Test fun `S10e skips the 240 fps mode that only delivers 120`() {
+        val tested = mutableListOf<CameraMode>()
+        val s10e = listOf(
+            mode(1920, 1080, 240), mode(1920, 1080, 120), mode(1920, 1080, 30),
+            mode(1280, 720, 240), mode(1280, 720, 120))
+        val working = ModeCalibrator.findWorking(s10e) { tested += it; it.fps <= 120 }
+        val sixty = CameraMode("0", 1920, 1080, fps = 60, highSpeed = true, cameraFps = 120)
+        assertEquals(listOf(mode(1920, 1080, 120), sixty), working)
+        assertEquals(listOf(mode(1920, 1080, 240), mode(1920, 1080, 120), sixty), tested)
+        val selection = CameraModeSelector.select(working)
+        assertEquals(mode(1920, 1080, 120), selection.default)
+        assertEquals(listOf(mode(1920, 1080, 120), sixty), selection.menu)
+    }
+
+    @Test fun `larger sizes are tested only at 60 fps or faster`() {
+        val working = ModeCalibrator.findWorking(listOf(
+            mode(3840, 2160, 60), mode(3840, 2160, 30), mode(2560, 1440, 30), mode(1920, 1080, 60))) { true }
+        assertEquals(listOf(mode(1920, 1080, 60), mode(3840, 2160, 60)), working)
+    }
+
+    @Test fun `a real 60 fps mode is preferred over dropping frames`() {
+        val working = ModeCalibrator.findWorking(listOf(mode(1920, 1080, 240), mode(1920, 1080, 60))) { true }
+        assertEquals(listOf(mode(1920, 1080, 240), mode(1920, 1080, 60)), working)
+    }
+
+    @Test fun `60 fps is left out if it does not work, and not listed twice`() {
+        val broken = ModeCalibrator.findWorking(listOf(mode(1920, 1080, 120))) { it.fps == 120 }
+        assertEquals(listOf(mode(1920, 1080, 120)), CameraModeSelector.select(broken).menu)
+        val only60 = ModeCalibrator.findWorking(listOf(mode(1920, 1080, 60), mode(3840, 2160, 60))) { true }
+        assertEquals(listOf(mode(1920, 1080, 60), mode(3840, 2160, 60)), CameraModeSelector.select(only60).menu)
+    }
+
+    @Test fun `modes survive being stored`() {
+        val modes = listOf(mode(1920, 1080, 120), mode(1920, 1080, 120).savedAt(60)!!, mode(3840, 2160, 60))
+        assertEquals(modes, ModeStore.decode(ModeStore.encode(modes)))
+        assertEquals(emptyList<CameraMode>(), ModeStore.decode("broken;1,2,x,true,0"))
+    }
+}
