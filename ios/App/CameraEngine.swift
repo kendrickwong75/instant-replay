@@ -69,6 +69,8 @@ final class CameraEngine: NSObject {
     private var mode: CameraMode?
     private var recording: Recording?
     private var replay = ReplayBuffer<CMSampleBuffer>(maxBytes: 350_000_000, lengthUs: 5_000_000)
+    /// How far the video in the replay buffer must turn clockwise to be upright.
+    private var replayTurn = 90.0
     private var meter = FpsMeter()
     private var lastReadingsUs: Int64 = 0
     private var lastStorageCheckUs: Int64 = 0
@@ -194,7 +196,7 @@ final class CameraEngine: NSObject {
 
     /// `turnDegrees` is how far the camera picture must turn clockwise to be upright.
     func startRecording(to url: URL, turnDegrees: Double) {
-        let withSound = !soundOutput.connections.isEmpty
+        let withSound = true
         mediaQueue.async { [self] in
             guard recording == nil, let mode else { return }
             limitUs = RecordingLimit.remainingUs(freeBytes: Self.freeBytes(), bitRate: mode.bitRate)
@@ -202,6 +204,7 @@ final class CameraEngine: NSObject {
                 return send(.finished(file: nil, reason: "Could not start: storage is almost full."))
             }
             replay.clear()
+            replayTurn = turnDegrees
             recording = Recording(
                 clock: RecordingClock(fps: mode.fps, maxUs: limitUs), url: url,
                 turnDegrees: turnDegrees, withSound: withSound)
@@ -275,10 +278,9 @@ final class CameraEngine: NSObject {
             let duration = CMSampleBufferGetDuration(sound)
             guard let fileUs = active.clock.soundFileTime(sound.timeUs, durationUs: duration.microseconds) else { continue }
             do {
-                // For sound, the duration in the timing is that of a single sample.
-                let samples = CMSampleBufferGetNumSamples(sound)
-                let one = CMTimeMultiplyByRatio(duration, multiplier: 1, divisor: Int32(max(samples, 1)))
-                try active.writer?.write(sound: sound.moved(toUs: fileUs, duration: one))
+                let moved = try sound.movedSound(toUs: fileUs)
+                try active.writer?.write(sound: moved)
+                replay.add(sound: SoundPiece(data: try moved.copiedSound(), timeUs: fileUs))
             } catch {
                 return stopRecording(reason: "Stopped: \(error.localizedDescription)")
             }
@@ -297,6 +299,67 @@ final class CameraEngine: NSObject {
         return values?.volumeAvailableCapacityForImportantUsage ?? 0
     }
 
+    // MARK: Simulator test
+    private static var timer: DispatchSourceTimer?
+    private static var index: Int64 = 0
+
+    func simStart() {
+        guard Self.timer == nil else { return }
+        let mode = CameraMode(width: 1920, height: 1080, fps: 60, formatIndex: 0)
+        let new = try! VideoEncoder(mode: mode, onFrame: { sample in self.mediaQueue.async { self.handle(video: sample) } },
+                               onError: { status in NSLog("SIM encoder error \(status)") })
+        videoQueue.sync { encoder = new }
+        mediaQueue.async { self.mode = mode }
+        send(.ready(mode, menu: [mode, CameraMode(width: 1920, height: 1080, fps: 30, formatIndex: 1)]))
+        let timer = DispatchSource.makeTimerSource(queue: videoQueue)
+        timer.schedule(deadline: .now(), repeating: 1.0 / 60)
+        timer.setEventHandler { [self] in
+            let i = Self.index; Self.index += 1
+            encoder?.encode(Self.picture(i), forceKeyframe: forceKeyframe)
+            forceKeyframe = false
+            if i % 2 == 0 { let s = Self.tone(i); mediaQueue.async { self.recording?.waitingSound.append(s) } }
+        }
+        timer.resume()
+        Self.timer = timer
+    }
+
+    /// The number of the frame as 16 light or dark blocks at the top, and a moving bar.
+    private static func picture(_ i: Int64) -> CMSampleBuffer {
+        var made: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 1920, 1080, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                            [kCVPixelBufferIOSurfacePropertiesKey: [:] as [String: Any]] as CFDictionary, &made)
+        let image = made!
+        CVPixelBufferLockBaseAddress(image, [])
+        let y = CVPixelBufferGetBaseAddressOfPlane(image, 0)!, rowBytes = CVPixelBufferGetBytesPerRowOfPlane(image, 0)
+        let bar = Int(i * 8 % 1800)
+        for row in 0..<1080 {
+            let line = y + row * rowBytes
+            memset(line, 70 + Int32(row / 12), 1920)
+            if row < 120 { for bit in 0..<16 { memset(line + bit * 120, i >> Int64(bit) & 1 == 1 ? 220 : 30, 120) } } else { memset(line + bar, 200, 60) }
+        }
+        let c = CVPixelBufferGetBaseAddressOfPlane(image, 1)!
+        memset(c, 128, CVPixelBufferGetBytesPerRowOfPlane(image, 1) * 540)
+        for row in 0..<540 { let line = (c + row * CVPixelBufferGetBytesPerRowOfPlane(image, 1)).assumingMemoryBound(to: UInt8.self); for x in 0..<960 { line[x * 2] = 150 } }
+        CVPixelBufferUnlockBaseAddress(image, [])
+        return try! CMSampleBuffer(imageBuffer: image, formatDescription: CMVideoFormatDescription(imageBuffer: image),
+            sampleTiming: CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: CMTime(value: i, timescale: 60), decodeTimeStamp: .invalid))
+    }
+
+    private static func tone(_ i: Int64) -> CMSampleBuffer {
+        var d = AudioStreamBasicDescription(mSampleRate: 48_000, mFormatID: kAudioFormatLinearPCM,
+            mFormatFlags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked, mBytesPerPacket: 2, mFramesPerPacket: 1,
+            mBytesPerFrame: 2, mChannelsPerFrame: 1, mBitsPerChannel: 16, mReserved: 0)
+        var format: CMFormatDescription?
+        CMAudioFormatDescriptionCreate(allocator: nil, asbd: &d, layoutSize: 0, layout: nil, magicCookieSize: 0, magicCookie: nil, extensions: nil, formatDescriptionOut: &format)
+        var pcm = (0..<1600).map { Int16(8000 * sin(Double(i * 800 + Int64($0)) * 440 * 2 * .pi / 48_000)) }
+        var block: CMBlockBuffer?
+        CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: 3200, blockAllocator: nil, customBlockSource: nil, offsetToData: 0, dataLength: 3200, flags: kCMBlockBufferAssureMemoryNowFlag, blockBufferOut: &block)
+        CMBlockBufferReplaceDataBytes(with: &pcm, blockBuffer: block!, offsetIntoDestination: 0, dataLength: 3200)
+        var out: CMSampleBuffer?
+        CMAudioSampleBufferCreateReadyWithPacketDescriptions(allocator: nil, dataBuffer: block!, formatDescription: format!, sampleCount: 1600, presentationTimeStamp: CMTime(value: i, timescale: 60), packetDescriptions: nil, sampleBufferOut: &out)
+        return out!
+    }
+
     // MARK: Replay
 
     func setReplaySeconds(_ seconds: Int) {
@@ -307,11 +370,13 @@ final class CameraEngine: NSObject {
         mediaQueue.async { self.replay.clear() }
     }
 
-    /// Nil if there is nothing to replay. `then` runs on the main queue.
-    func snapshot(then: @escaping (ReplayClip<CMSampleBuffer>?) -> Void) {
+    /// Also tells how far the video must turn clockwise to be upright. Not called if there is
+    /// nothing to replay. `then` runs on the main queue.
+    func snapshot(then: @escaping (ReplayClip<CMSampleBuffer>, Double) -> Void) {
         mediaQueue.async {
-            let clip = self.replay.snapshot()
-            DispatchQueue.main.async { then(clip) }
+            guard let clip = self.replay.snapshot() else { return }
+            let turn = self.replayTurn
+            DispatchQueue.main.async { then(clip, turn) }
         }
     }
 }

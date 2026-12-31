@@ -148,6 +148,36 @@ final class ReplayTests: XCTestCase {
         XCTAssertLessThanOrEqual(buffer(seconds: 30, frames: 5_000, maxBytes: 400).snapshot()!.frames.count, 400)
     }
 
+    func testLongerLengthWorksAtOnceAlsoWhilePaused() {
+        var buffer = buffer(seconds: 5, frames: 600)
+        let first = buffer.snapshot()!
+        for i in 600..<1_600 { buffer.add(frame(i)) }
+        buffer.lengthUs = 10_000_000 // paused: no more frames arrive
+        XCTAssertEqual(buffer.snapshot()!.visibleCount, 1_000)
+        XCTAssertEqual(first.visibleCount, 500)
+    }
+
+    func testNeverKeepsMoreThanTheLongestLength() {
+        var buffer = buffer(seconds: 1, frames: 7_500)
+        buffer.lengthUs = 60_000_000
+        XCTAssertTrue((30_000_000...30_200_000).contains(buffer.availableUs))
+    }
+
+    func testSoundIsKeptAsLongAsItsVideo() {
+        var buffer = ReplayBuffer<Int>(maxBytes: .max, lengthUs: 2_000_000)
+        buffer.add(sound: SoundPiece(data: -1, timeUs: 0)) // before any video
+        for i in 0..<5_000 {
+            buffer.add(frame(i))
+            if i % 2 == 0 { buffer.add(sound: SoundPiece(data: i, timeUs: Int64(i) * 10_000 + 1)) }
+        }
+        let clip = buffer.snapshot()!
+        XCTAssertGreaterThanOrEqual(clip.sound[0].timeUs, clip.frames[0].timeUs)
+        XCTAssertEqual(clip.sound.count, clip.frames.count / 2)
+        buffer.clear()
+        buffer.add(frame(0))
+        XCTAssertTrue(buffer.snapshot()!.sound.isEmpty)
+    }
+
     func testFramesBeforeTheFirstKeyframeAreIgnored() {
         var buffer = ReplayBuffer<Int>(maxBytes: .max, lengthUs: 1_000_000)
         buffer.add(frame(5))
@@ -199,6 +229,45 @@ final class ScreenTests: XCTestCase {
         let wideVideoOnTallScreen = SplitLayout.arrange(width: 390, height: 500, liveAspect: 16.0 / 9, replayAspect: 16.0 / 9)
         XCTAssertGreaterThanOrEqual(wideVideoOnTallScreen.replay.y, wideVideoOnTallScreen.live.y + wideVideoOnTallScreen.live.height)
         XCTAssertEqual(wideVideoOnTallScreen.live.width, 390, accuracy: 0.01)
+    }
+
+    func testEnlargedReplayHasASmallLiveCorner() {
+        let split = SplitLayout.enlarge(width: 756, height: 330, liveAspect: 16.0 / 9, replayAspect: 16.0 / 9)
+        XCTAssertEqual(split.replay.height, 330, accuracy: 0.01)
+        XCTAssertEqual(split.live.width, 120, accuracy: 0.01)
+        XCTAssertEqual(split.live.x + split.live.width, split.replay.x + split.replay.width - 4, accuracy: 0.01)
+    }
+
+    func testZoomKeepsThePointUnderTheFingers() {
+        let zoom = Zoom().changed(by: 2, centerX: 0.2, centerY: -0.1, moveX: 0, moveY: 0)
+        // The picture point that was at 0.2 is still there.
+        XCTAssertEqual(0.2 * zoom.scale + zoom.x, 0.2, accuracy: 1e-9)
+        XCTAssertEqual(-0.1 * zoom.scale + zoom.y, -0.1, accuracy: 1e-9)
+        XCTAssertEqual(zoom.changed(by: 1, centerX: 0, centerY: 0, moveX: 9, moveY: -9), Zoom(scale: 2, x: 0.5, y: -0.5))
+        XCTAssertEqual(zoom.changed(by: 0.1, centerX: 0.3, centerY: 0, moveX: 0, moveY: 0), Zoom())
+        XCTAssertEqual(zoom.changed(by: 99, centerX: 0, centerY: 0, moveX: 0, moveY: 0).scale, 8)
+    }
+
+    func testDraggingStepsAndTurnsBackAtOnce() {
+        var stepper = DragStepper(position: 5, in: 1...30)
+        XCTAssertNil(stepper.drag(to: 7))
+        XCTAssertEqual(stepper.drag(to: 17), 7)
+        XCTAssertEqual(stepper.drag(to: -900), 1)
+        XCTAssertNil(stepper.drag(to: -1_000))
+        XCTAssertEqual(stepper.drag(to: -980), 3)
+        XCTAssertEqual(stepper.drag(to: 900), 30)
+    }
+
+    func testControlsSnapToTheNearestCorner() {
+        func nearest(_ x: Double, _ y: Double) -> Corner { .nearest(x: x, y: y, width: 750, height: 370, inset: 54) }
+        XCTAssertEqual(nearest(500, 300), .bottomRight)
+        XCTAssertEqual(nearest(100, 300), .bottomLeft)
+        XCTAssertEqual(nearest(300, 20), .topLeft)
+        XCTAssertEqual(nearest(900, -50), .topRight)
+        for corner in Corner.allCases {
+            let home = corner.home(width: 750, height: 370, inset: 54)
+            XCTAssertEqual(nearest(home.x, home.y), corner)
+        }
     }
 
     func testTimeText() {

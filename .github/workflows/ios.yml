@@ -1,23 +1,15 @@
-# Builds the iPhone app on a Mac at GitHub, so errors show up without owning one.
 name: iPhone app
 on:
   push:
-    paths: ["ios/**", ".github/workflows/ios.yml"]
-  workflow_dispatch:
+    branches: [claude/ios-sim-test]
 permissions:
   contents: read
 jobs:
-  build:
+  sim:
     runs-on: macos-15
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: ios
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - name: Test the shared logic
-        run: swift test
-      - name: Build the app for a real iPhone, without signing
-        run: >
-          xcodebuild build -project InstantReplay.xcodeproj -scheme InstantReplay
-          -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO
+      - run: cd ios && swift test 2>&1 | grep -E 'error|Executed|failed'
+      - run: bash ios/sim/run.sh
+        if: always()

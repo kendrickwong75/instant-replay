@@ -76,6 +76,34 @@ extension CMSampleBuffer {
     }
 }
 
+extension CMSampleBuffer {
+    /// Sound at another time. For sound, the duration in the timing is that of a single sample.
+    func movedSound(toUs timeUs: Int64) throws -> CMSampleBuffer {
+        let samples = Int32(max(CMSampleBufferGetNumSamples(self), 1))
+        return try moved(toUs: timeUs, duration: CMTimeMultiplyByRatio(
+            CMSampleBufferGetDuration(self), multiplier: 1, divisor: samples))
+    }
+
+    /// Sound with its own memory. The microphone needs its buffers back, so they cannot be kept.
+    func copiedSound() throws -> CMSampleBuffer {
+        guard let format = CMSampleBufferGetFormatDescription(self), let data = CMSampleBufferGetDataBuffer(self) else {
+            throw MediaError("the sound is empty")
+        }
+        var copy: CMBlockBuffer?
+        try MediaError.check(CMBlockBufferCreateContiguous(
+            allocator: nil, sourceBuffer: data, blockAllocator: nil, customBlockSource: nil, offsetToData: 0,
+            dataLength: 0, flags: kCMBlockBufferAlwaysCopyDataFlag, blockBufferOut: &copy), "could not copy the sound")
+        guard let copy else { throw MediaError("could not copy the sound") }
+        var result: CMSampleBuffer?
+        try MediaError.check(CMAudioSampleBufferCreateReadyWithPacketDescriptions(
+            allocator: nil, dataBuffer: copy, formatDescription: format,
+            sampleCount: CMSampleBufferGetNumSamples(self), presentationTimeStamp: CMSampleBufferGetPresentationTimeStamp(self),
+            packetDescriptions: nil, sampleBufferOut: &result), "could not copy the sound")
+        guard let result else { throw MediaError("could not copy the sound") }
+        return result
+    }
+}
+
 extension CMTime {
     init(microseconds: Int64) { self.init(value: microseconds, timescale: 1_000_000) }
 

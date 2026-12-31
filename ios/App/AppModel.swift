@@ -17,8 +17,16 @@ final class AppModel: ObservableObject {
     @Published private(set) var lastClip: SavedClip?
     @Published private(set) var message: String?
     @Published private(set) var replaySeconds: Int
+    /// A frame or a part of a replay is being saved.
+    @Published private(set) var isSavingReplay = false
+    /// Result of that. Stays when the replay is closed.
+    @Published private(set) var notice: String?
+    /// Measured frame rate and decoding time. Only useful for testing.
+    @Published private(set) var showDetails: Bool
+    /// Where the controls are when the phone is sideways.
+    @Published private(set) var corner: Corner
     /// How far the live picture is turned on screen, clockwise.
-    @Published private(set) var liveTurn = 90.0
+    @Published var liveTurn = 90.0
 
     let replay = ReplayModel()
     let engine = CameraEngine()
@@ -40,6 +48,8 @@ final class AppModel: ObservableObject {
     init() {
         let saved = settings.integer(forKey: "replay_seconds")
         replaySeconds = saved == 0 ? 5 : min(max(saved, 1), 30)
+        showDetails = settings.bool(forKey: "show_details")
+        corner = settings.string(forKey: "corner").flatMap(Corner.init) ?? .bottomRight
         preview.session = engine.session
         engine.setReplaySeconds(replaySeconds)
         engine.onEvent = { [weak self] event in
@@ -219,17 +229,17 @@ final class AppModel: ObservableObject {
     }
 
     func changeReplayLength(by seconds: Int) {
-        replaySeconds = min(max(replaySeconds + seconds, 1), 30)
+        let range = ReplayBuffer<Any>.secondsRange
+        replaySeconds = min(max(replaySeconds + seconds, range.lowerBound), range.upperBound)
         settings.set(replaySeconds, forKey: "replay_seconds")
         engine.setReplaySeconds(replaySeconds)
     }
 
-    /// Opens the replay, or jumps to the latest video if it is already open.
     func openReplay() {
-        engine.snapshot { [weak self] clip in
+        engine.snapshot { [weak self] clip, turn in
             MainActor.assumeIsolated {
-                guard let self, let clip, !self.isInBackground else { return }
-                self.replay.open(clip, turnDegrees: self.liveTurn)
+                guard let self, !self.isInBackground else { return }
+                self.replay.open(clip, turnDegrees: self.liveTurn, fileTurn: turn)
             }
         }
     }
@@ -251,5 +261,47 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func simStart() { status = .starting; lastClip = nil; engine.simStart() }
     func dismissMessage() { message = nil }
+    func dismissNotice() { notice = nil }
+
+    func toggleDetails() {
+        showDetails.toggle()
+        settings.set(showDetails, forKey: "show_details")
+    }
+
+    func moveControls(to newCorner: Corner) {
+        corner = newCorner
+        settings.set(newCorner.rawValue, forKey: "corner")
+    }
+
+    /// Saves the frame on screen at full resolution, also if the replay is zoomed in.
+    func saveFrame() {
+        guard let image = replay.shownImage else { return }
+        let turn = replay.fileTurn
+        saveExtra("Frame", type: .photo) { try await ReplayExporter.write(image, turnDegrees: turn, to: $0) }
+    }
+
+    func saveReplay() {
+        guard let clip = replay.clip else { return }
+        let turn = replay.fileTurn
+        saveExtra("Clip", type: .video) { try await ReplayExporter.write(clip, turnDegrees: turn, to: $0) }
+    }
+
+    private func saveExtra(_ kind: String, type: PHAssetResourceType, write: @escaping (URL) async throws -> Void) {
+        guard !isSavingReplay else { return }
+        isSavingReplay = true
+        notice = nil
+        // Ask for time to complete it if the user leaves the app.
+        let task = UIApplication.shared.beginBackgroundTask()
+        Task {
+            do {
+                notice = try await ClipLibrary.saveExtra(kind, type: type, write: write)
+            } catch {
+                notice = "Could not save: \(error.localizedDescription)"
+            }
+            isSavingReplay = false
+            UIApplication.shared.endBackgroundTask(task)
+        }
+    }
 }

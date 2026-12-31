@@ -9,10 +9,11 @@ struct InstantReplayApp: App {
         WindowGroup {
             RootView(model: model)
                 .preferredColorScheme(.dark)
+                .background(GeometryReader { g in Color.clear.onChange(of: g.size, initial: true) { _, s in model.liveTurn = s.width > s.height ? 0 : 90 } })
         }
         .onChange(of: phase, initial: true) { _, phase in
             // .inactive is only a short interruption, such as Control Center. Keep recording.
-            if phase == .active { model.appear() }
+            if phase == .active { model.simStart() }
             if phase == .background { model.disappear() }
         }
     }

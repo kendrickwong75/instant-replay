@@ -1,123 +1,241 @@
 import SwiftUI
 
 struct CameraScreen: View {
+    private static let sideButtonsWidth = 88.0
+    private static let sliderHeight = 44.0
+    private static let largePanelHeight = 116.0
+
     @ObservedObject var model: AppModel
     @ObservedObject var replay: ReplayModel
-    @State private var isAskingToDelete = false
+    @State private var isLarge = false
 
     var body: some View {
         GeometryReader { space in
             let width = Double(space.size.width)
             let height = Double(space.size.height)
+            let isSideways = width > height
             let oneRow = width >= 640 // sideways iPhones and iPads
             let panelHeight = oneRow ? 116.0 : 244.0
             let liveAspect = Int(model.liveTurn) % 180 == 0 ? 16.0 / 9 : 9.0 / 16
-            let split = SplitLayout.arrange(
-                width: width, height: max(height - panelHeight, 1), liveAspect: liveAspect, replayAspect: replay.aspect)
+            let split = isLarge
+                ? SplitLayout.enlarge(
+                    width: width - (isSideways ? Self.sideButtonsWidth : 0),
+                    height: max(height - (isSideways ? Self.sliderHeight : Self.largePanelHeight), 1),
+                    liveAspect: liveAspect, replayAspect: replay.aspect)
+                : SplitLayout.arrange(
+                    width: width, height: max(height - panelHeight, 1), liveAspect: liveAspect, replayAspect: replay.aspect)
             let live = replay.isOpen ? split.live : Pane(x: 0, y: 0, width: width, height: height).fit(aspect: liveAspect)
 
             ZStack {
-                LayerView(layer: model.preview).placed(in: live)
+                // On top of a large replay.
+                LayerView(layer: model.preview).placed(in: live).zIndex(1)
                 if replay.isOpen {
-                    LayerView(layer: replay.screen, turnDegrees: replay.turnDegrees).placed(in: split.replay)
-                    Tag("LIVE").position(x: live.x + 28, y: live.y + 16)
-                    Tag("REPLAY").position(x: split.replay.x + 36, y: split.replay.y + 16)
-                    VStack {
-                        Spacer()
-                        ReplayPanel(model: model, replay: replay, oneRow: oneRow)
-                            .frame(maxWidth: 900)
-                            .frame(height: panelHeight)
+                    ReplayPicture(
+                        model: model, replay: replay, isLarge: $isLarge,
+                        size: CGSize(width: split.replay.width, height: split.replay.height))
+                        .placed(in: split.replay)
+                    Tag("LIVE").position(x: live.x + 20, y: live.y + 10).zIndex(2)
+                    if !isLarge { Tag("REPLAY").position(x: split.replay.x + 28, y: split.replay.y + 10) }
+                    Group {
+                        if isLarge {
+                            LargeReplayControls(
+                                model: model, replay: replay, isSideways: isSideways, sideButtonsWidth: Self.sideButtonsWidth,
+                                sliderHeight: Self.sliderHeight, panelHeight: Self.largePanelHeight)
+                        } else {
+                            ReplayPanel(model: model, replay: replay, oneRow: oneRow)
+                                .frame(maxWidth: 900)
+                                .frame(height: panelHeight)
+                                .frame(maxHeight: .infinity, alignment: .bottom)
+                        }
                     }
+                    .zIndex(2)
+                } else if isSideways {
+                    CornerControls(model: model) { MessageBar(model: model) }.zIndex(2)
+                    ModeMenu(model: model)
+                        .padding(12)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity,
+                               alignment: model.corner == .topRight ? .bottomTrailing : .topTrailing)
+                        .zIndex(2)
                 } else {
                     VStack {
-                        topBar
+                        HStack(alignment: .top) {
+                            if model.isRecording { RecordingInfo(model: model, compact: false) }
+                            Spacer()
+                            ModeMenu(model: model)
+                        }
                         Spacer()
-                        messageBar
-                        controls.frame(maxWidth: 480)
+                        MessageBar(model: model)
+                        uprightControls.frame(maxWidth: 480)
                     }
                     .padding(.horizontal, 12)
+                    .zIndex(2)
+                }
+                if let notice = model.notice {
+                    Notice(text: notice, onDone: model.dismissNotice)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .zIndex(3)
                 }
             }
         }
         .background(Color.black.ignoresSafeArea())
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
-        .alert("Delete the last video?", isPresented: $isAskingToDelete) {
-            Button("Delete", role: .destructive, action: model.deleteLastClip)
-            Button("Keep", role: .cancel) {}
-        } message: {
-            Text("\(model.lastClip?.name ?? "It") will be permanently deleted.")
-        }
+        .onChange(of: replay.isOpen) { isLarge = false }
     }
 
-    private var topBar: some View {
-        HStack(alignment: .top) {
-            if model.isRecording { RecordingInfo(model: model, compact: false) }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 2) {
-                Menu {
-                    ForEach(model.menu, id: \.self) { mode in
-                        Button(mode.label) { model.choose(mode) }
-                    }
-                } label: {
-                    Text(model.mode?.label ?? "Starting…").font(.headline)
-                }
-                .disabled(model.status != .ready)
-                Text("measured \(Int(model.readings.fps.rounded()))")
-                    .font(.caption)
-                    .foregroundStyle(model.fpsIsLow ? Color.orange : Color.secondary)
-            }
-            .padding(8)
-            .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
-        }
-    }
-
-    @ViewBuilder private var messageBar: some View {
-        if let message = model.message {
-            Text(message)
-                .font(.callout)
-                .multilineTextAlignment(.center)
-                .padding(10)
-                .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
-                .onTapGesture(perform: model.dismissMessage)
-        }
-        if model.status == .failed {
-            Button("Try again", action: model.appear).buttonStyle(.borderedProminent)
-        }
-    }
-
-    private var controls: some View {
+    /// Used when the phone is upright. Sideways, see CornerControls.
+    private var uprightControls: some View {
         VStack(spacing: 14) {
-            HStack(spacing: 16) {
-                Button { model.changeReplayLength(by: -1) } label: { Image(systemName: "minus").frame(width: 44, height: 44) }
-                    .disabled(model.replaySeconds == 1)
-                    .accessibilityLabel("Shorter replay")
-                Text("Replay \(model.replaySeconds) s").monospacedDigit()
-                Button { model.changeReplayLength(by: 1) } label: { Image(systemName: "plus").frame(width: 44, height: 44) }
-                    .disabled(model.replaySeconds == 30)
-                    .accessibilityLabel("Longer replay")
-            }
-            .background(.black.opacity(0.5), in: Capsule())
-
+            ReplayLengthControl(model: model)
             ZStack {
                 HStack {
-                    if model.isRecording {
-                        PauseButton(model: model)
-                    } else if let clip = model.lastClip, model.status == .ready {
-                        Button("Delete last") {
-                            // For videos in Photos, iOS always asks by itself.
-                            if clip.place == .files { isAskingToDelete = true } else { model.deleteLastClip() }
-                        }
-                        .buttonStyle(.bordered)
-                    }
+                    PauseOrDeleteButton(model: model)
                     Spacer()
-                    Button("Replay", action: model.openReplay)
-                        .buttonStyle(.borderedProminent)
-                        .disabled(model.readings.replayUs == 0)
+                    OpenReplayButton(model: model)
                 }
                 RecordButton(model: model, size: 72)
             }
             .padding(.bottom, 8)
+        }
+    }
+}
+
+private struct ModeMenu: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            Menu {
+                ForEach(model.menu, id: \.self) { mode in
+                    Button { model.choose(mode) } label: {
+                        if mode == model.mode { Label(mode.label, systemImage: "checkmark") } else { Text(mode.label) }
+                    }
+                }
+                Divider()
+                Toggle("Show technical details", isOn: Binding(get: { model.showDetails }, set: { _ in model.toggleDetails() }))
+            } label: {
+                Text((model.mode?.label ?? "Starting…") + (model.status == .ready ? "  ▾" : "")).font(.headline)
+            }
+            .disabled(model.status != .ready)
+            let fps = Int(model.readings.fps.rounded())
+            if model.fpsIsLow {
+                Text("Only \(fps) fps").font(.caption).foregroundStyle(.orange)
+            } else if model.showDetails {
+                Text("measured \(fps)").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .padding(8)
+        .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+private struct MessageBar: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        VStack {
+            if let message = model.message {
+                Text(message)
+                    .font(.callout)
+                    .multilineTextAlignment(.center)
+                    .padding(10)
+                    .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
+                    .onTapGesture(perform: model.dismissMessage)
+            }
+            if model.status == .failed {
+                Button("Try again", action: model.appear).buttonStyle(.borderedProminent)
+            }
+        }
+    }
+}
+
+/// Shows the result of saving for a few seconds.
+private struct Notice: View {
+    let text: String
+    let onDone: () -> Void
+
+    var body: some View {
+        Text(text)
+            .font(.footnote)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 8))
+            .padding(12)
+            .task(id: text) {
+                try? await Task.sleep(for: .seconds(4))
+                if !Task.isCancelled { onDone() }
+            }
+    }
+}
+
+/// Tap or hold − and +, or swipe sideways on the text between them.
+struct ReplayLengthControl: View {
+    @ObservedObject var model: AppModel
+    @State private var stepper: DragStepper?
+
+    var body: some View {
+        let range = ReplayBuffer<Any>.secondsRange
+        HStack(spacing: 0) {
+            button("minus", "Shorter replay", by: -1).disabled(model.replaySeconds == range.lowerBound)
+            Text("Replay \(model.replaySeconds) s")
+                .monospacedDigit()
+                .frame(minWidth: 104, minHeight: 48)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 8)
+                        .onChanged { drag in
+                            var current = stepper ?? DragStepper(position: model.replaySeconds, in: range)
+                            if let seconds = current.drag(to: drag.translation.width) {
+                                model.changeReplayLength(by: seconds - model.replaySeconds)
+                            }
+                            stepper = current
+                        }
+                        .onEnded { _ in stepper = nil })
+            button("plus", "Longer replay", by: 1).disabled(model.replaySeconds == range.upperBound)
+        }
+        .background(.black.opacity(0.5), in: Capsule())
+        .sensoryFeedback(.selection, trigger: model.replaySeconds)
+    }
+
+    private func button(_ image: String, _ label: String, by seconds: Int) -> some View {
+        Button { model.changeReplayLength(by: seconds) } label: {
+            Image(systemName: image).frame(width: 56, height: 48).contentShape(Rectangle())
+        }
+        .buttonRepeatBehavior(.enabled)
+        .accessibilityLabel(label)
+    }
+}
+
+struct OpenReplayButton: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        Button("Replay", action: model.openReplay)
+            .buttonStyle(.borderedProminent)
+            .disabled(model.readings.replayUs == 0)
+    }
+}
+
+struct PauseOrDeleteButton: View {
+    @ObservedObject var model: AppModel
+    @State private var isAskingToDelete = false
+
+    var body: some View {
+        if model.isRecording {
+            PauseButton(model: model)
+        } else if let clip = model.lastClip, model.status == .ready {
+            Button("Delete last") {
+                // For videos in Photos, iOS always asks by itself.
+                if clip.place == .files { isAskingToDelete = true } else { model.deleteLastClip() }
+            }
+            .buttonStyle(.bordered)
+            .alert("Delete the last video?", isPresented: $isAskingToDelete) {
+                Button("Delete", role: .destructive, action: model.deleteLastClip)
+                Button("Keep", role: .cancel) {}
+            } message: {
+                Text("\(clip.name) will be permanently deleted.")
+            }
         }
     }
 }
@@ -130,27 +248,12 @@ private struct ReplayPanel: View {
 
     var body: some View {
         VStack(spacing: oneRow ? 4 : 8) {
-            if let error = replay.error { Text(error).font(.caption).foregroundStyle(.orange) }
-            HStack {
-                Text(TimeText.offset(replay.timeFromEndUs)).frame(width: 74, alignment: .leading)
-                Slider(
-                    value: Binding(get: { Double(replay.position) }, set: { replay.seek(Int($0.rounded())) }),
-                    in: 0...Double(max(replay.count - 1, 1)))
-                    .accessibilityLabel("Replay position")
-                VStack(alignment: .trailing) {
-                    Text("\(replay.position + 1)/\(replay.count)")
-                    Text("\(replay.stepMs) ms").foregroundStyle(.secondary)
-                }
-                .font(.caption)
-                .frame(width: 74, alignment: .trailing)
-            }
-            .font(.callout)
-            .monospacedDigit()
+            PositionRow(model: model, replay: replay)
             if oneRow {
-                HStack { recording; Spacer(); stepping; Spacer(); closing }
+                HStack { recording; Spacer(); stepping; Spacer(); CloseButton(replay: replay) }
             } else {
                 stepping
-                closing
+                CloseButton(replay: replay)
                 HStack { recording; Spacer() }
             }
         }
@@ -169,35 +272,142 @@ private struct ReplayPanel: View {
 
     private var stepping: some View {
         HStack(spacing: 12) {
-            stepButton("backward.frame.fill", "Previous frame", by: -1)
-            Button { replay.togglePlay() } label: {
-                Image(systemName: replay.isPlaying ? "pause.fill" : "play.fill").frame(width: 44, height: 44)
-            }
-            .accessibilityLabel(replay.isPlaying ? "Pause replay" : "Play replay")
-            stepButton("forward.frame.fill", "Next frame", by: 1)
+            StepButton(replay: replay, frames: -1)
+            PlayButton(replay: replay)
+            StepButton(replay: replay, frames: 1)
             Button(replay.speed == 1 ? "1×" : "1/\(Int(1 / replay.speed))×") { replay.nextSpeed() }
                 .frame(minWidth: 48, minHeight: 44)
                 .accessibilityLabel("Replay speed")
         }
     }
+}
 
-    /// Hold it to keep stepping.
-    private func stepButton(_ image: String, _ label: String, by frames: Int) -> some View {
-        Button { replay.step(frames) } label: { Image(systemName: image).font(.title2).frame(width: 52, height: 36) }
-            .buttonStyle(.bordered)
-            .buttonRepeatBehavior(.enabled)
-            .accessibilityLabel(label)
+/// Only the most important buttons, so the picture gets the space. A tap on the picture shows all of them.
+private struct LargeReplayControls: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var replay: ReplayModel
+    let isSideways: Bool
+    let sideButtonsWidth: Double
+    let sliderHeight: Double
+    let panelHeight: Double
+
+    var body: some View {
+        ZStack {
+            if model.isRecording {
+                RecordingInfo(model: model, compact: true)
+                    .padding(4)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
+            if isSideways {
+                PositionRow(model: model, replay: replay)
+                    .padding(.horizontal, 12)
+                    .frame(height: sliderHeight)
+                    .padding(.trailing, sideButtonsWidth)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                VStack(spacing: 0) { buttons }
+                    .frame(width: sideButtonsWidth)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            } else {
+                VStack(spacing: 4) {
+                    PositionRow(model: model, replay: replay)
+                    HStack(spacing: 0) { buttons }
+                }
+                .padding(.horizontal, 12)
+                .frame(maxWidth: 600)
+                .frame(height: panelHeight)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+            }
+        }
     }
 
-    private var closing: some View {
-        HStack(spacing: 20) {
-            Button("Latest", action: model.openReplay).frame(minHeight: 44)
-            Button("Close", action: replay.close).frame(minHeight: 44)
+    @ViewBuilder private var buttons: some View {
+        Group {
+            RecordButton(model: model, size: 52)
+            StepButton(replay: replay, frames: -1)
+            PlayButton(replay: replay)
+            StepButton(replay: replay, frames: 1)
+            CloseButton(replay: replay, isNarrow: true)
+        }
+        .frame(maxWidth: isSideways ? nil : .infinity, maxHeight: isSideways ? .infinity : nil)
+    }
+}
+
+/// Frame position. Drag the slider for large jumps.
+private struct PositionRow: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var replay: ReplayModel
+
+    var body: some View {
+        if let error = replay.error {
+            Text(error).font(.caption).foregroundStyle(.orange)
+        } else {
+            HStack {
+                Text(TimeText.offset(replay.timeFromEndUs)).frame(width: 74, alignment: .leading)
+                Slider(
+                    value: Binding(get: { Double(replay.position) }, set: { replay.seek(Int($0.rounded())) }),
+                    in: 0...Double(max(replay.count - 1, 1)))
+                    .accessibilityLabel("Replay position")
+                VStack(alignment: .trailing) {
+                    Text("\(replay.position + 1)/\(replay.count)")
+                    if model.showDetails { Text("\(replay.stepMs) ms").foregroundStyle(.secondary) }
+                }
+                .font(.caption)
+                .frame(width: 74, alignment: .trailing)
+            }
+            .font(.callout)
+            .monospacedDigit()
         }
     }
 }
 
-private struct RecordButton: View {
+/// Hold it to keep stepping.
+private struct StepButton: View {
+    @ObservedObject var replay: ReplayModel
+    let frames: Int
+
+    var body: some View {
+        Button { replay.step(frames) } label: {
+            Image(systemName: frames < 0 ? "backward.frame.fill" : "forward.frame.fill").font(.title2).frame(width: 48, height: 36)
+        }
+        .buttonStyle(.bordered)
+        .buttonRepeatBehavior(.enabled)
+        .accessibilityLabel(frames < 0 ? "Previous frame" : "Next frame")
+    }
+}
+
+private struct PlayButton: View {
+    @ObservedObject var replay: ReplayModel
+
+    var body: some View {
+        Button { replay.togglePlay() } label: {
+            Image(systemName: replay.isPlaying ? "pause.fill" : "play.fill")
+                .font(.title2)
+                .frame(width: 48, height: 48)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(replay.isPlaying ? "Pause replay" : "Play replay")
+    }
+}
+
+private struct CloseButton: View {
+    @ObservedObject var replay: ReplayModel
+    /// Puts the text on two lines.
+    var isNarrow = false
+
+    var body: some View {
+        Button(action: replay.close) {
+            Text(isNarrow ? "Close\nReplay" : "Close Replay")
+                .font(isNarrow ? .subheadline : .body)
+                .multilineTextAlignment(.center)
+                .fixedSize()
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Close replay")
+    }
+}
+
+struct RecordButton: View {
     @ObservedObject var model: AppModel
     let size: Double
 
@@ -233,7 +443,7 @@ private struct PauseButton: View {
 }
 
 /// `compact` leaves room for one short warning, so it shows only the most urgent.
-private struct RecordingInfo: View {
+struct RecordingInfo: View {
     @ObservedObject var model: AppModel
     let compact: Bool
 

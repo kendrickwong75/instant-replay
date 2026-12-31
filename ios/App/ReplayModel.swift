@@ -61,9 +61,12 @@ final class ReplayModel: NSObject, ObservableObject {
     @Published private(set) var aspect = 9.0 / 16
 
     let screen = AVSampleBufferDisplayLayer()
+    /// The picture on screen, and how far it must turn clockwise in a saved file.
+    private(set) var shownImage: CVPixelBuffer?
+    private(set) var fileTurn = 90.0
 
     private let queue = DispatchQueue(label: "replay", qos: .userInitiated)
-    private var clip: ReplayClip<CMSampleBuffer>?
+    private(set) var clip: ReplayClip<CMSampleBuffer>?
     private var stepper: FrameStepper<CMSampleBuffer, CVPixelBuffer>?
     /// The frame the user wants. If requests come faster than pictures, the newest one wins.
     private var target = 0
@@ -74,9 +77,10 @@ final class ReplayModel: NSObject, ObservableObject {
     private var ticker: CADisplayLink?
     private var playStart = (index: 0, time: 0.0)
 
-    /// Opens on the newest frame. Also used to jump to the latest video while already open.
-    func open(_ newClip: ReplayClip<CMSampleBuffer>, turnDegrees: Double) {
+    /// Opens on the newest frame.
+    func open(_ newClip: ReplayClip<CMSampleBuffer>, turnDegrees: Double, fileTurn: Double) {
         close()
+        self.fileTurn = fileTurn
         guard let format = CMSampleBufferGetFormatDescription(newClip.frames[0].data) else { return }
         let size = CMVideoFormatDescriptionGetDimensions(format)
         let shape = Double(size.width) / Double(size.height)
@@ -102,6 +106,7 @@ final class ReplayModel: NSObject, ObservableObject {
         generation += 1
         clip = nil
         stepper = nil
+        shownImage = nil
         shown = -1
         isDecoding = false
         error = nil
@@ -171,7 +176,9 @@ final class ReplayModel: NSObject, ObservableObject {
                 guard let self, self.generation == current else { return }
                 self.isDecoding = false
                 do {
-                    try self.display(result.get())
+                    let image = try result.get()
+                    try self.display(image)
+                    self.shownImage = image
                 } catch {
                     self.pause()
                     self.error = "Replay failed: \(error.localizedDescription)"

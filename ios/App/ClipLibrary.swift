@@ -23,34 +23,47 @@ enum ClipLibrary {
 
     static func newRecordingURL() throws -> URL {
         try files.createDirectory(at: recordingFolder, withIntermediateDirectories: true)
+        return recordingFolder.appending(path: "Replay_\(time("yyyyMMdd_HHmmss")).mov")
+    }
+
+    private static func time(_ pattern: String) -> String {
         let format = DateFormatter()
         format.locale = Locale(identifier: "en_US_POSIX")
-        format.dateFormat = "yyyyMMdd_HHmmss"
-        return recordingFolder.appending(path: "Replay_\(format.string(from: Date())).mov")
+        format.dateFormat = pattern
+        return format.string(from: Date())
     }
 
     /// Moves a finished recording to Photos, or to the Files app if Photos is not allowed.
     static func save(_ url: URL) async throws -> SavedClip {
-        let name = url.lastPathComponent
-        var place = SavedClip.Place.files
-        if canUsePhotos, let id = try? await addToPhotos(url) {
-            place = .photos(id)
-        } else {
-            try files.moveItem(at: url, to: fileURL(name))
-        }
-        let clip = SavedClip(name: name, place: place)
+        let clip = SavedClip(name: url.lastPathComponent, place: try await move(url, .video))
         UserDefaults.standard.set(try? JSONEncoder().encode(clip), forKey: lastClipKey)
         return clip
     }
 
-    private static func addToPhotos(_ url: URL) async throws -> String {
+    /// Saves a part of a replay. `write` gets the place to put it. "Delete last" ignores these.
+    /// Returns what to tell the user.
+    static func saveExtra(_ kind: String, type: PHAssetResourceType, write: (URL) async throws -> Void) async throws -> String {
+        let name = "\(kind)_\(time("yyyyMMdd_HHmmss_SSS")).\(type == .photo ? "jpg" : "mov")"
+        let url = files.temporaryDirectory.appending(path: name)
+        defer { try? files.removeItem(at: url) } // already moved if all went well
+        try await write(url)
+        return try await move(url, type) == .files ? "Saved in the Files app: \(name)" : "Saved to Photos."
+    }
+
+    private static func move(_ url: URL, _ type: PHAssetResourceType) async throws -> SavedClip.Place {
+        if canUsePhotos, let id = try? await addToPhotos(url, type) { return .photos(id) }
+        try files.moveItem(at: url, to: fileURL(url.lastPathComponent))
+        return .files
+    }
+
+    private static func addToPhotos(_ url: URL, _ type: PHAssetResourceType) async throws -> String {
         let asset = NewAsset()
         try await PHPhotoLibrary.shared().performChanges {
             let options = PHAssetResourceCreationOptions()
             options.shouldMoveFile = true // no second copy, even for a moment
             options.originalFilename = url.lastPathComponent
             let request = PHAssetCreationRequest.forAsset()
-            request.addResource(with: .video, fileURL: url, options: options)
+            request.addResource(with: type, fileURL: url, options: options)
             asset.id = request.placeholderForCreatedAsset?.localIdentifier
         }
         return asset.id ?? ""
