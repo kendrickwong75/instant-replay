@@ -33,7 +33,7 @@ file on the phone and allow installing from this source when Android asks. For t
 - **Reset the zoom:** tap the zoom label ("3.2× ✕") in the bottom left corner of the replay.
 
 **Saving**
-- **Keep the proof:** tap **Save** on the replay to save the current frame as a photo, or the whole replay as a video with sound. Recording continues while it saves.
+- **Keep the proof:** tap **Save** on the replay to save the current frame as a photo, or the replay clip as a video with sound. Recording continues while it saves.
 
 ## About the code
 The Android app is in `app/`, the iPhone app in `ios/`. They are separate native apps with the same features.
