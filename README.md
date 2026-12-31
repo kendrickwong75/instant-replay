@@ -4,7 +4,7 @@ Records video while you review the last few seconds frame by frame. For Android 
 
 [![Demo: zooming in and stepping through frames of a spinning top battle](docs/media/demo.gif)](docs/media/demo.mp4)
 
-*Click the picture for the full video with sound (46 seconds). The app screens are real; the battle is a simulation.*
+*Click the picture for the full video with sound (46 seconds). The app screens are real with simulated taps and swipes.*
 
 **[Download the Android app (0.8.4)](download/instant-replay-0.8.4.apk)** for Android 10 or newer. Open the
 file on the phone and allow installing from this source when Android asks. For the iPhone, see [below](#iphone-app).
