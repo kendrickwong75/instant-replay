@@ -4,7 +4,7 @@ require "xcodeproj"
 p = Xcodeproj::Project.open("InstantReplay.xcodeproj"); app = p.targets.first
 t = p.new_target(:ui_test_bundle, "SimTests", :ios, "17.0")
 t.add_file_references([p.main_group.new_group("UITests", "UITests").new_file("SimTests.swift")]); t.add_dependency(app)
-t.build_configurations.each { |c| c.build_settings.merge!("TEST_TARGET_NAME" => app.name, "GENERATE_INFOPLIST_FILE" => "YES", "PRODUCT_BUNDLE_IDENTIFIER" => "dev.instantreplay.simtests", "SWIFT_VERSION" => "5.0", "CODE_SIGNING_ALLOWED" => "NO") }
+t.build_configurations.each { |c| c.build_settings.merge!("TEST_TARGET_NAME" => app.name, "GENERATE_INFOPLIST_FILE" => "YES", "PRODUCT_BUNDLE_IDENTIFIER" => "dev.instantreplay.simtests", "SWIFT_VERSION" => "5.0", "PRODUCT_NAME" => "SimTests", "CODE_SIGNING_ALLOWED" => "NO") }
 p.save; s = Xcodeproj::XCScheme.new; s.add_build_target(app); s.add_test_target(t); s.set_launch_target(app); s.save_as(p.path, "Sim")' || { gem install xcodeproj; exit 1; }
 ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print([x["udid"] for k in sorted(d) if "iOS" in k for x in d[k] if x["name"] in ("iPhone 16","iPhone 15")][-1])')
 xcrun simctl boot $ID; xcrun simctl bootstatus $ID > /dev/null
