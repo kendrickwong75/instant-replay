@@ -2,12 +2,14 @@ package dev.instantreplay.camera
 
 import android.annotation.SuppressLint
 import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraConstrainedHighSpeedCaptureSession
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.params.OutputConfiguration
 import android.hardware.camera2.params.SessionConfiguration
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Range
@@ -34,6 +36,10 @@ class CameraController(
     private val handler = Handler(thread.looper)
     private val closed = CountDownLatch(1)
     private val device: CameraDevice
+
+    /** Many ultrawide lenses have a fixed focus. */
+    private val canFocus = manager.getCameraCharacteristics(mode.physicalId ?: mode.cameraId)[
+        CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES]?.contains(CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO) == true
 
     @Volatile var error: String? = null
         private set
@@ -81,13 +87,18 @@ class CameraController(
         val request = device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
             surfaces.forEach(::addTarget)
             set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(mode.cameraFps, mode.cameraFps))
-            set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
+            if (canFocus) set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
+            if (mode.zoomRatio != 1f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                set(CaptureRequest.CONTROL_ZOOM_RATIO, mode.zoomRatio)
+            }
         }.build()
 
         val ready = CompletableFuture<CameraCaptureSession>()
         val config = SessionConfiguration(
             if (mode.highSpeed) SessionConfiguration.SESSION_HIGH_SPEED else SessionConfiguration.SESSION_REGULAR,
-            surfaces.map(::OutputConfiguration),
+            surfaces.map { surface ->
+                OutputConfiguration(surface).apply { mode.physicalId?.let(::setPhysicalCameraId) }
+            },
             Executor { handler.post(it) },
             object : CameraCaptureSession.StateCallback() {
                 override fun onConfigured(session: CameraCaptureSession) {

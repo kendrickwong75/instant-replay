@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -85,6 +86,7 @@ class CameraActions(
     val record: () -> Unit = {},
     val pause: () -> Unit = {},
     val mode: (CameraMode) -> Unit = {},
+    val ultrawide: (Boolean) -> Unit = {},
     val recheck: () -> Unit = {},
     val retry: () -> Unit = {},
     val diagnostics: () -> Unit = {},
@@ -307,6 +309,7 @@ private fun Controls(state: CameraUiState, replaySeconds: Int, actions: CameraAc
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         state.message?.let { Message(it, Modifier) }
+        LensButtons(state, actions)
         ReplayLengthControl(replaySeconds, actions)
         Box(Modifier.fillMaxWidth()) {
             PauseOrDeleteButton(
@@ -322,6 +325,28 @@ internal fun Message(text: String, modifier: Modifier) = Text(
     text, color = Color.White, fontSize = 13.sp, textAlign = TextAlign.Center,
     modifier = modifier.background(Scrim, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
 )
+
+/** Hidden while recording, because changing the lens restarts the camera. */
+@Composable
+internal fun LensButtons(state: CameraUiState, actions: CameraActions) {
+    val view = state.ultrawideView ?: return
+    if (state.isRecording) return
+    val ultrawide = state.mode?.isUltrawide == true
+    Row(Modifier.background(Scrim, RoundedCornerShape(24.dp))) {
+        LensButton("${(view * 10).roundToInt() / 10f}×", "Ultrawide lens", ultrawide) { actions.ultrawide(true) }
+        LensButton("1×", "Main lens", !ultrawide) { actions.ultrawide(false) }
+    }
+}
+
+@Composable
+private fun LensButton(text: String, description: String, selected: Boolean, onClick: () -> Unit) = Box(
+    Modifier
+        .size(52.dp, 48.dp)
+        .clip(CircleShape)
+        .selectable(selected, enabled = !selected, role = Role.RadioButton, onClick = onClick)
+        .semantics { contentDescription = description },
+    contentAlignment = Alignment.Center,
+) { Text(text, color = if (selected) Warning else Color.White, fontSize = 14.sp) }
 
 /** Tap or hold − and +, or swipe sideways on the text between them. */
 @Composable

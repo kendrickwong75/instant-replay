@@ -3,9 +3,13 @@ package dev.instantreplay.probe
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.CaptureResult
+import android.hardware.camera2.TotalCaptureResult
+import android.os.Build
 import dev.instantreplay.camera.CameraController
 import dev.instantreplay.camera.CameraMode
 import dev.instantreplay.camera.PreviewHost
+import kotlin.math.abs
 
 /** Runs the camera and encoder in one mode for a few seconds and measures what arrives. */
 class ModeTester(private val manager: CameraManager, private val preview: PreviewHost) {
@@ -42,6 +46,9 @@ class ModeTester(private val manager: CameraManager, private val preview: Previe
                 val cameraTimes = cameraFrames.stop()
 
                 (camera.error ?: encoder.error)?.let { throw IllegalStateException(it) }
+                check(mode.zoomRatio == 1f || abs((cameraFrames.zoom ?: 1f) - mode.zoomRatio) < 0.05f) {
+                    "the camera ignored the ultrawide zoom"
+                }
                 val stats = FrameStats.from(encoded.timestampsUs, mode.fps)
                 return Result(
                     encoded = stats,
@@ -59,6 +66,16 @@ class ModeTester(private val manager: CameraManager, private val preview: Previe
     private class CameraFrameLog : CameraCaptureSession.CaptureCallback() {
         private val timesUs = mutableListOf<Long>()
         private var measuring = false
+
+        /** The zoom the camera says it used. */
+        @Volatile var zoom: Float? = null
+            private set
+
+        override fun onCaptureCompleted(
+            session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult,
+        ) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) zoom = result[CaptureResult.CONTROL_ZOOM_RATIO] ?: zoom
+        }
 
         @Synchronized fun start() {
             measuring = true

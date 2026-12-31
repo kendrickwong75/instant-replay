@@ -24,6 +24,8 @@ data class CameraUiState(
     val sensorRotation: Int = 90,
     /** Result of the last action, such as a saved file. */
     val message: String? = null,
+    /** Size of the ultrawide picture compared with the main lens, such as 0.5. Null if this phone has none. */
+    val ultrawideView: Float? = null,
 ) {
     enum class Status { STARTING, CHECKING, READY, RECORDING, PAUSED, ERROR }
 

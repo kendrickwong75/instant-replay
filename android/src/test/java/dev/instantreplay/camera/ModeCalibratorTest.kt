@@ -38,8 +38,22 @@ class ModeCalibratorTest {
         assertEquals(listOf(mode(1920, 1080, 60), mode(3840, 2160, 60)), CameraModeSelector.select(only60).menu)
     }
 
+    @Test fun `the faster way to use the ultrawide lens wins`() {
+        val slow = listOf(mode(1920, 1080, 30).copy(view = 0.5f))
+        val fast = listOf(mode(1920, 1080, 60).copy(view = 0.6f, zoomRatio = 0.6f))
+        assertEquals(fast, ModeCalibrator.fastestLens(listOf(slow, fast)))
+        assertEquals(slow, ModeCalibrator.fastestLens(listOf(slow, slow.map { it.copy(cameraId = "9") })))
+        assertEquals(emptyList<CameraMode>(), ModeCalibrator.fastestLens(emptyList()))
+    }
+
+    @Test fun `a choice saved by an older version is still read`() {
+        assertEquals(listOf(mode(1920, 1080, 120)), ModeStore.decode("1920,1080,120,120,true,0"))
+    }
+
     @Test fun `modes survive being stored`() {
-        val modes = listOf(mode(1920, 1080, 120), mode(1920, 1080, 120).savedAt(60)!!, mode(3840, 2160, 60))
+        val modes = listOf(mode(1920, 1080, 30).copy(cameraId = "2", view = 0.47f), mode(1920, 1080, 60).copy(view = 0.6f, zoomRatio = 0.6f),
+            mode(1920, 1080, 30).copy(view = 0.5f, physicalId = "5"),
+            mode(1920, 1080, 120), mode(1920, 1080, 120).savedAt(60)!!, mode(3840, 2160, 60))
         assertEquals(modes, ModeStore.decode(ModeStore.encode(modes)))
         assertEquals(emptyList<CameraMode>(), ModeStore.decode("broken;1,2,x,true,0"))
     }

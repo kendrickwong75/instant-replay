@@ -11,11 +11,16 @@ data class CameraMode(
     val highSpeed: Boolean,
     /** Frame rate of the camera. If it is higher than [fps], the extra frames are dropped before encoding. */
     val cameraFps: Int = fps,
+    /** The three values below are explained in [Lens]. */
+    val view: Float = 1f,
+    val zoomRatio: Float = 1f,
+    val physicalId: String? = null,
 ) {
+    val isUltrawide: Boolean get() = view < 1f
     val pixels: Int get() = width * height
     val sizeLabel: String get() = if (height == 2160) "4K" else "${height}p"
     val label: String
-        get() = "${width}x$height @ $fps fps (${if (highSpeed) "high-speed" else "normal"} session)"
+        get() = "${width}x$height @ $fps fps (${if (isUltrawide) "ultrawide, " else ""}${if (highSpeed) "high-speed" else "normal"} session)"
 
     /** The same camera setup, saved at a lower rate. Null if frames could not be dropped evenly. */
     fun savedAt(lowerFps: Int): CameraMode? =

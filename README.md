@@ -6,10 +6,13 @@ Records video while you review the last few seconds frame by frame. For Android 
 
 *Click the picture for the full video with sound (46 seconds). The app screens are real with simulated taps and swipes.*
 
-**[Download the Android app (0.8.4)](download/instant-replay-0.8.4.apk)** for Android 10 or newer. Open the
-file on the phone and allow installing from this source when Android asks. For the iPhone, see [below](#iphone-app).
+**[Download the Android app (0.9.0)](download/instant-replay-0.9.0.apk)** for Android 10 or newer. Open the
+file on the phone and allow installing from this source when Android asks.
+
+**[Download the iPhone app](download/instant-replay.ipa)** for iOS 17 or newer. It needs a computer to install, see [below](#install-on-an-iphone-with-sideloadly).
 
 - Records 1080p at the phone's fastest working frame rate, or at 60 fps, with sound and no time limit.
+- Uses the ultrawide lens, if the phone lets apps use it.
 - Replays the last 1 to 30 seconds in a split screen while the recording continues.
 - Saves a frame as a photo, or the replay as a video.
 - Recordings survive an app crash. At most the last second or so is lost.
@@ -19,6 +22,8 @@ file on the phone and allow installing from this source when Android asks. For t
 - **Move the controls:** with the phone sideways, drag the record button to any corner. It snaps into place, and the app remembers it.
 - **Pause and resume:** tap the pause button while recording. You still get one continuous video.
 - **Change the quality:** tap the label at the top, such as "1080p · 120 fps", before you record. You can choose 60 fps there.
+- **See more of the scene:** tap **0.5×** for the ultrawide lens and **1×** for the main lens. On many phones the ultrawide lens is slower, so check the frame rate at the top. On Android, choose the lens before you record.
+- **Zoom the camera (iPhone):** pinch the live picture, from ultrawide up to 8×. At 60 fps you can usually change lenses while recording. In faster modes, choose the lens first.
 - **Remove a bad take:** tap **Delete last** after you stop recording. You are asked to confirm first.
 
 **Replay length**
@@ -29,7 +34,7 @@ file on the phone and allow installing from this source when Android asks. For t
 - **Enlarge the replay:** tap it. Tap it again to return to the split screen.
 - **Step through frames:** tap a frame button, hold it to keep stepping, or swipe sideways on the picture.
 - **Change the playback speed:** in split screen, tap the speed label ("1/4×") to switch between 1/8, 1/4, 1/2 and full speed.
-- **Zoom:** pinch. Drag with two fingers to move around; one finger still steps through frames.
+- **Zoom into the replay:** pinch it. Drag with two fingers to move around; one finger still steps through frames.
 - **Reset the zoom:** tap the zoom label ("3.2× ✕") in the bottom left corner of the replay.
 
 **Saving**
@@ -54,6 +59,23 @@ The tests that check real video files need `ffmpeg` installed. Without it they a
 ## iPhone app
 **Status: not yet run on a real iPhone.** Needs iOS 17 (iPhone XS / XR or newer).
 
+### Install on an iPhone with Sideloadly
+[Sideloadly](https://sideloadly.io) is a free program for Windows and Mac that installs apps with your own Apple ID.
+It is not made by Apple. You have to give it your Apple ID, so consider making a separate one for this.
+
+1. Download **[instant-replay.ipa](download/instant-replay.ipa)** to your computer.
+2. Install Sideloadly from its official website. On Windows, also install iTunes from Apple's website, not from the Microsoft Store.
+3. Connect the iPhone with a cable, unlock it, and tap **Trust**.
+4. Open Sideloadly, drag the IPA file into it, enter your Apple ID, and click **Start**. Enter your password and the code from Apple if asked.
+5. On the iPhone, open Settings > General > VPN & Device Management, tap your Apple ID, and tap **Trust**.
+6. Turn on Settings > Privacy & Security > Developer Mode. The iPhone restarts. If the switch is missing, do step 4 first.
+7. Open the app and allow the camera, microphone and photos.
+
+With a free Apple ID, the app stops opening after 7 days, and you can have 3 apps installed this way. Repeat step 4
+with the same Apple ID to renew it or to update to a newer version. Do not delete the app first, or you lose its settings
+and any videos that are only in the app.
+
+### Install with Xcode
 1. On a Mac with Xcode 16 or newer, open `ios/InstantReplay.xcodeproj`.
 2. Select the InstantReplay target > Signing & Capabilities, and choose your team. A free Apple ID works;
    apps signed with one stop opening after 7 days and must be installed again. If Xcode says the bundle

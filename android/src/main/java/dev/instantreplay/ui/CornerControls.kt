@@ -122,7 +122,13 @@ internal fun CornerControls(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalAlignment = if (corner.isLeft) AbsoluteAlignment.Left else AbsoluteAlignment.Right,
     ) {
-        val length: @Composable () -> Unit = { ReplayLengthControl(replaySeconds, actions) }
+        val length: @Composable () -> Unit = {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (!corner.isLeft) LensButtons(state, actions)
+                ReplayLengthControl(replaySeconds, actions)
+                if (corner.isLeft) LensButtons(state, actions)
+            }
+        }
         if (!corner.isTop) length()
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             val buttons = listOf<@Composable () -> Unit>(

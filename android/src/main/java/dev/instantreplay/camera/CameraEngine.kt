@@ -66,6 +66,9 @@ class CameraEngine(
     }
 
     private var running: Running? = null // worker thread only
+
+    /** Not remembered between launches, because the ultrawide lens is often slower. */
+    @Volatile private var useUltrawide = false
     private val recording = AtomicReference<Recording?>()
 
     private val _state = MutableStateFlow(CameraUiState())
@@ -98,7 +101,13 @@ class CameraEngine(
 
     fun changeMode(mode: CameraMode) {
         if (_state.value.isRecording) return
-        store.chosen = mode
+        store.choose(mode)
+        open()
+    }
+
+    fun useLens(ultrawide: Boolean) {
+        if (_state.value.isRecording) return
+        useUltrawide = ultrawide
         open()
     }
 
@@ -223,11 +232,16 @@ class CameraEngine(
         _state.update { it.copy(status = Status.STARTING, message = if (it.status == Status.ERROR) null else it.message) }
         if (recoveryDone.compareAndSet(false, true)) recoverInterrupted()
         _state.update { it.copy(lastClip = clips.lastSaved()) } // it may have been deleted in the gallery
-        val selection = CameraModeSelector.select(store.loadWorking() ?: findWorkingModes())
-        val default = checkNotNull(selection.default) {
+        val (wideModes, mainModes) = (store.loadWorking() ?: findWorkingModes()).partition { it.isUltrawide }
+        val main = CameraModeSelector.select(mainModes)
+        val mainDefault = checkNotNull(main.default) {
             "No 1080p mode passed the camera check. Close other camera apps and try again."
         }
-        startPreview(store.chosen?.takeIf { it in selection.menu } ?: default, selection.menu)
+        val ultrawide = CameraModeSelector.select(wideModes)
+        _state.update { it.copy(ultrawideView = ultrawide.default?.view) }
+        val selection = if (useUltrawide && ultrawide.default != null) ultrawide else main
+        val chosen = store.chosen(ultrawide = selection === ultrawide)
+        startPreview(chosen?.takeIf { it in selection.menu } ?: selection.default ?: mainDefault, selection.menu)
     }
 
     private fun recoverInterrupted() {
@@ -240,8 +254,9 @@ class CameraEngine(
         val finder = CameraModeFinder(manager)
         val cameraId = checkNotNull(finder.mainCameraId()) { "This device has no camera." }
         val tester = ModeTester(manager, preview)
-        val working = ModeCalibrator.findWorking(finder.candidates(cameraId)) { mode ->
-            _state.update { it.copy(status = Status.CHECKING, message = "Testing ${mode.sizeLabel} at ${mode.fps} fps") }
+        fun works(lens: Lens) = ModeCalibrator.findWorking(finder.candidates(lens)) { mode ->
+            val name = if (mode.isUltrawide) "ultrawide ${mode.sizeLabel}" else mode.sizeLabel
+            _state.update { it.copy(status = Status.CHECKING, message = "Testing $name at ${mode.fps} fps") }
             try {
                 tester.measure(mode, CHECK_MS).passed
             } catch (e: InterruptedException) {
@@ -250,6 +265,9 @@ class CameraEngine(
                 false
             }
         }
+        val main = works(Lens(cameraId))
+        val working = if (main.isEmpty()) main
+            else main + ModeCalibrator.fastestLens(finder.ultrawideLenses(cameraId).map(::works))
         _state.update { it.copy(message = null) }
         if (working.isNotEmpty()) store.saveWorking(working)
         return working
@@ -318,7 +336,7 @@ class CameraEngine(
     }
 
     private fun sensorRotation(mode: CameraMode) =
-        manager.getCameraCharacteristics(mode.cameraId)[CameraCharacteristics.SENSOR_ORIENTATION] ?: 0
+        manager.getCameraCharacteristics(mode.physicalId ?: mode.cameraId)[CameraCharacteristics.SENSOR_ORIENTATION] ?: 0
 
     private fun startRecordingNow(deviceRotation: Int) {
         val current = running ?: return

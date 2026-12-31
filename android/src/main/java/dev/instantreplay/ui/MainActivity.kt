@@ -48,6 +48,7 @@ class MainActivity : ComponentActivity() {
             record = ::recordOrStop,
             pause = model::togglePause,
             mode = model::changeMode,
+            ultrawide = model::useLens,
             recheck = model::recheckModes,
             retry = model::openIfPossible,
             diagnostics = { startActivity(Intent(this, ProbeActivity::class.java)) },

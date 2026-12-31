@@ -50,6 +50,7 @@ struct CameraScreen: View {
                     }
                     .zIndex(2)
                 } else if isSideways {
+                    PinchArea(model: model).zIndex(1.5)
                     CornerControls(model: model) { MessageBar(model: model) }.zIndex(2)
                     ModeMenu(model: model)
                         .padding(12)
@@ -57,6 +58,7 @@ struct CameraScreen: View {
                                alignment: model.corner == .topRight ? .bottomTrailing : .topTrailing)
                         .zIndex(2)
                 } else {
+                    PinchArea(model: model).zIndex(1.5)
                     VStack {
                         HStack(alignment: .top) {
                             if model.isRecording { RecordingInfo(model: model, compact: false) }
@@ -86,6 +88,7 @@ struct CameraScreen: View {
     /// Used when the phone is upright. Sideways, see CornerControls.
     private var uprightControls: some View {
         VStack(spacing: 14) {
+            ZoomControl(model: model)
             ReplayLengthControl(model: model)
             ZStack {
                 HStack {
@@ -108,7 +111,7 @@ private struct ModeMenu: View {
             Menu {
                 ForEach(model.menu, id: \.self) { mode in
                     Button { model.choose(mode) } label: {
-                        if mode == model.mode { Label(mode.label, systemImage: "checkmark") } else { Text(mode.label) }
+                        if mode == model.chosen { Label(mode.label, systemImage: "checkmark") } else { Text(mode.label) }
                     }
                 }
                 Divider()

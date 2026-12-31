@@ -1,15 +1,19 @@
-# Builds the iPhone app on a Mac at GitHub, so errors show up without owning one.
+# Tests and builds the iPhone app on a Mac at GitHub. On the main branch, it also replaces
+# download/instant-replay.ipa, so that file always matches the source code.
 name: iPhone app
 on:
   push:
     paths: ["ios/**", ".github/workflows/ios.yml"]
   workflow_dispatch:
-permissions:
-  contents: read
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: macos-15
     timeout-minutes: 20
+    permissions:
+      contents: write # only used by the last step
     defaults:
       run:
         working-directory: ios
@@ -20,4 +24,29 @@ jobs:
       - name: Build the app for a real iPhone, without signing
         run: >
           xcodebuild build -project InstantReplay.xcodeproj -scheme InstantReplay
-          -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO
+          -configuration Release -destination generic/platform=iOS -derivedDataPath "$RUNNER_TEMP/build"
+          CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=${{ github.run_number }}
+      - name: Pack the IPA file
+        run: |
+          mkdir "$RUNNER_TEMP/ipa" && cd "$RUNNER_TEMP/ipa"
+          mkdir Payload
+          cp -R "$RUNNER_TEMP/build/Build/Products/Release-iphoneos/InstantReplay.app" Payload/
+          test "$(lipo -archs Payload/InstantReplay.app/InstantReplay)" = arm64
+          zip -qry "$RUNNER_TEMP/instant-replay.ipa" Payload
+      - name: Put the IPA file in the download folder
+        if: github.ref == 'refs/heads/main'
+        working-directory: .
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Someone else can push in between, so try again from the newest version.
+          for try in 1 2 3; do
+            git fetch -q origin main && git reset -q --hard origin/main
+            # A newer source is being built by its own run.
+            if ! git diff --quiet "$GITHUB_SHA" -- ios; then echo "Skipped: there is newer code."; exit 0; fi
+            mkdir -p download && cp "$RUNNER_TEMP/instant-replay.ipa" download/instant-replay.ipa
+            git add download/instant-replay.ipa
+            git commit -qm "Update the iPhone app to build ${{ github.run_number }}"
+            git push -q origin HEAD:main && exit 0
+          done
+          exit 1

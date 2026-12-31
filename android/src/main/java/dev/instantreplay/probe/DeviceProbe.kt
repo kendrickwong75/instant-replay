@@ -9,6 +9,8 @@ import android.os.PowerManager
 import dev.instantreplay.camera.CameraMode
 import dev.instantreplay.camera.CameraModeFinder
 import dev.instantreplay.camera.CameraModeSelector
+import dev.instantreplay.camera.Lens
+import dev.instantreplay.camera.ModeCalibrator
 import dev.instantreplay.camera.PreviewHost
 import java.util.Locale
 
@@ -31,9 +33,25 @@ class DeviceProbe(
         log("\n== What the phone advertises ==\n${finder.describeAll().trimEnd()}")
 
         val cameraId = finder.mainCameraId() ?: return log("\nNo camera found.")
-        val candidates = finder.candidates(cameraId)
+        val candidates = finder.candidates(Lens(cameraId))
         log("\n== Recording tests on camera $cameraId (${candidates.size} modes) ==")
+        val selection = CameraModeSelector.select(testAll(candidates))
+        val ultrawides = finder.ultrawideLenses(cameraId).map { lens ->
+            val modes = finder.candidates(lens)
+            log("\n== Recording tests on the ultrawide lens: $lens (${modes.size} modes) ==")
+            testAll(modes)
+        }
+        val fastestAdvertised = candidates
+            .filter { it.width == 1920 && it.height == 1080 }
+            .maxByOrNull { it.fps }
+        if (fastestAdvertised != null && fastestAdvertised.fps > (selection.default?.fps ?: 0)) {
+            diagnose(fastestAdvertised)
+        }
+        logSummary(selection, CameraModeSelector.select(ModeCalibrator.fastestLens(ultrawides)))
+    }
 
+    /** Returns the modes that delivered what they promise. */
+    private fun testAll(candidates: List<CameraMode>): List<CameraMode> {
         val working = mutableListOf<CameraMode>()
         candidates.forEachIndexed { i, mode ->
             log("\n[${i + 1}/${candidates.size}] ${mode.label}")
@@ -46,14 +64,7 @@ class DeviceProbe(
             }
         }
 
-        val selection = CameraModeSelector.select(working)
-        val fastestAdvertised = candidates
-            .filter { it.width == 1920 && it.height == 1080 }
-            .maxByOrNull { it.fps }
-        if (fastestAdvertised != null && fastestAdvertised.fps > (selection.default?.fps ?: 0)) {
-            diagnose(fastestAdvertised)
-        }
-        logSummary(selection)
+        return working
     }
 
     /** Retries a failed mode with different settings to find what limits it. */
@@ -89,11 +100,12 @@ class DeviceProbe(
         }
     }
 
-    private fun logSummary(selection: CameraModeSelector.Selection) {
+    private fun logSummary(selection: CameraModeSelector.Selection, ultrawide: CameraModeSelector.Selection) {
         log("\n== Result ==")
         log("Default (1080p): ${selection.default?.label ?: "NONE WORKED"}")
         log("Higher resolutions at 60+ fps: " +
             (selection.higherResolutions.joinToString { it.label }.ifEmpty { "none" }))
+        log("Ultrawide: " + ultrawide.menu.joinToString { it.label }.ifEmpty { "none" })
         selection.fasterBelowDefault?.let { log("Note: a smaller size runs faster: ${it.label}") }
     }
 

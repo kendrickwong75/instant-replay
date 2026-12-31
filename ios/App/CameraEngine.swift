@@ -1,4 +1,5 @@
 import AVFoundation
+import os
 
 /// Runs the camera, the encoder, the recording and the replay buffer.
 ///
@@ -16,7 +17,8 @@ final class CameraEngine: NSObject {
     }
 
     enum Event {
-        case ready(CameraMode, menu: [CameraMode])
+        /// `chosen` is what the user wants. The source can be slower, if its lens is.
+        case ready(Source, chosen: CameraMode, LensPlan, AVCaptureDevice?)
         case failed(String)
         case recording(paused: Bool)
         case readings(Readings)
@@ -43,7 +45,6 @@ final class CameraEngine: NSObject {
     }
 
     let session = AVCaptureSession()
-    private(set) var device: AVCaptureDevice?
     /// Called on the main queue.
     var onEvent: (Event) -> Void = { _ in }
 
@@ -58,8 +59,13 @@ final class CameraEngine: NSObject {
     private let soundOutput = AVCaptureAudioDataOutput()
 
     // sessionQueue only
-    private var menu: [CameraMode] = []
+    private var cameras: [Lens: AVCaptureDevice] = [:]
+    private var plan = LensPlan(main: [])
+    private var input: AVCaptureDeviceInput?
     private var isConfigured = false
+
+    /// Zoom that is not applied yet. Fingers can move faster than the camera follows.
+    private let nextZoom = OSAllocatedUnfairLock<Double?>(initialState: nil)
 
     // videoQueue only
     private var encoder: VideoEncoder?
@@ -96,12 +102,14 @@ final class CameraEngine: NSObject {
     // MARK: Camera
 
     /// Opens the camera, or reopens it after the app was in the background.
-    func start(preferred: CameraMode?) {
+    func start(preferred: CameraMode?, zoom: Double) {
         sessionQueue.async { [self] in
             do {
                 if !isConfigured { try configure() }
+                let menu = plan.menu
                 guard let first = menu.first else { throw MediaError("this camera cannot record 1080p") }
-                try use(menu.first { $0 == preferred } ?? first)
+                let chosen = menu.first { $0 == preferred } ?? first
+                try use(plan.source(for: chosen, zoom: zoom, current: nil), chosen: chosen, zoom: zoom)
                 session.startRunning()
             } catch {
                 send(.failed(error.localizedDescription))
@@ -117,14 +125,37 @@ final class CameraEngine: NSObject {
     }
 
     /// Must not be called while recording.
-    func change(to mode: CameraMode) {
+    func change(to source: Source, chosen: CameraMode, zoom: Double) {
         sessionQueue.async { [self] in
             do {
-                try use(mode)
+                try use(source, chosen: chosen, zoom: zoom)
             } catch {
                 send(.failed(error.localizedDescription))
             }
         }
+    }
+
+    /// `factor` is counted from the widest picture of the camera in use.
+    func setZoom(factor: Double) {
+        let isWaiting = nextZoom.withLock { next in
+            defer { next = factor }
+            return next != nil
+        }
+        if isWaiting { return }
+        sessionQueue.async { [self] in
+            let newest = nextZoom.withLock { next in
+                defer { next = nil }
+                return next
+            }
+            guard let newest, let device = input?.device, (try? device.lockForConfiguration()) != nil else { return }
+            Self.zoom(device, newest)
+            device.unlockForConfiguration()
+        }
+    }
+
+    private static func zoom(_ device: AVCaptureDevice, _ factor: Double) {
+        let highest = min(device.maxAvailableVideoZoomFactor, device.activeFormat.videoMaxZoomFactor)
+        device.videoZoomFactor = min(max(factor, device.minAvailableVideoZoomFactor), highest)
     }
 
     private func configure() throws {
@@ -133,10 +164,7 @@ final class CameraEngine: NSObject {
         }
         session.beginConfiguration()
         defer { session.commitConfiguration() }
-        let input = try AVCaptureDeviceInput(device: camera)
-        guard session.canAddInput(input) else { throw MediaError("the camera is not available") }
-        session.addInput(input)
-
+        session.sessionPreset = .inputPriority // the format of the camera decides
         videoOutput.videoSettings = [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
         ]
@@ -155,9 +183,26 @@ final class CameraEngine: NSObject {
             session.addOutput(soundOutput)
         }
 
-        device = camera
-        // Unusable formats keep their place in the list, so positions still match the camera's.
-        menu = CameraMode.menu(from: camera.formats.map { format in
+        cameras = [.main: camera]
+        plan = LensPlan(main: Self.formats(of: camera))
+        if let ultraWide = AVCaptureDevice.default(.builtInUltraWideCamera, for: .video, position: .back) {
+            cameras[.ultraWide] = ultraWide
+            plan.ultraWide = Self.formats(of: ultraWide)
+        }
+        // Both start with the ultrawide lens. The first one also has a telephoto lens.
+        if let both = AVCaptureDevice.default(.builtInTripleCamera, for: .video, position: .back)
+            ?? AVCaptureDevice.default(.builtInDualWideCamera, for: .video, position: .back),
+           let toMain = both.virtualDeviceSwitchOverVideoZoomFactors.first?.doubleValue, toMain > 1 {
+            cameras[.both] = both
+            plan.both = Self.formats(of: both)
+            plan.widest = 1 / toMain
+        }
+        isConfigured = true
+    }
+
+    /// Unusable formats keep their place in the list, so positions still match the camera's.
+    private static func formats(of camera: AVCaptureDevice) -> [FormatInfo] {
+        camera.formats.map { format in
             let size = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
             let usable = CMFormatDescriptionGetMediaSubType(format.formatDescription)
                 == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
@@ -165,18 +210,13 @@ final class CameraEngine: NSObject {
                 width: usable ? Int(size.width) : 0, height: usable ? Int(size.height) : 0,
                 maxFps: Int((format.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 0).rounded()),
                 isBinned: format.isVideoBinned)
-        })
-        isConfigured = true
+        }
     }
 
-    private func use(_ mode: CameraMode) throws {
-        guard let device else { throw MediaError("no camera found") }
-        try device.lockForConfiguration()
-        device.activeFormat = device.formats[mode.formatIndex]
-        let frameTime = CMTime(value: 1, timescale: CMTimeScale(mode.fps))
-        device.activeVideoMinFrameDuration = frameTime
-        device.activeVideoMaxFrameDuration = frameTime // no slower in the dark either
-        device.unlockForConfiguration()
+    private func use(_ source: Source, chosen: CameraMode, zoom: Double) throws {
+        guard let device = cameras[source.lens] else { throw MediaError("no camera found") }
+        let mode = source.mode
+        try connect(device, mode, zoomFactor: plan.factor(zoom: zoom, on: source.lens))
 
         let newEncoder = try VideoEncoder(mode: mode, onFrame: { [weak self] sample in
             guard let self else { return }
@@ -189,7 +229,29 @@ final class CameraEngine: NSObject {
             self.mode = mode
             meter = FpsMeter()
         }
-        send(.ready(mode, menu: menu))
+        send(.ready(source, chosen: chosen, plan, device))
+    }
+
+    /// All changes take effect together when this returns.
+    private func connect(_ device: AVCaptureDevice, _ mode: CameraMode, zoomFactor: Double) throws {
+        session.beginConfiguration()
+        defer { session.commitConfiguration() }
+        if input?.device != device {
+            if let input { session.removeInput(input) }
+            input = nil
+            let new = try AVCaptureDeviceInput(device: device)
+            guard session.canAddInput(new) else { throw MediaError("the camera is not available") }
+            session.addInput(new)
+            input = new
+        }
+        try device.lockForConfiguration()
+        device.activeFormat = device.formats[mode.formatIndex]
+        let frameTime = CMTime(value: 1, timescale: CMTimeScale(mode.fps))
+        device.activeVideoMinFrameDuration = frameTime
+        device.activeVideoMaxFrameDuration = frameTime // no slower in the dark either
+        nextZoom.withLock { $0 = nil }
+        Self.zoom(device, zoomFactor)
+        device.unlockForConfiguration()
     }
 
     // MARK: Recording

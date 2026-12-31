@@ -9,7 +9,13 @@ final class AppModel: ObservableObject {
     enum Heat { case ok, hot }
 
     @Published private(set) var status = Status.starting
-    @Published private(set) var mode: CameraMode?
+    /// The lens in use, and its size and frame rate.
+    @Published private(set) var source: Source?
+    /// What the user picked in the menu. The ultrawide lens can be slower.
+    @Published private(set) var chosen: CameraMode?
+    /// 1 is the main lens. Starts there after every launch, as in Apple's camera app.
+    @Published private(set) var zoom = 1.0
+    @Published private(set) var plan = LensPlan(main: [])
     @Published private(set) var menu: [CameraMode] = []
     @Published private(set) var readings = CameraEngine.Readings()
     @Published private(set) var hasSound = true
@@ -33,6 +39,7 @@ final class AppModel: ObservableObject {
     let preview = AVCaptureVideoPreviewLayer()
 
     private let settings = UserDefaults.standard
+    private var camera: AVCaptureDevice?
     private var rotation: AVCaptureDevice.RotationCoordinator?
     private var rotationObserver: NSKeyValueObservation?
     private var didRecover = false
@@ -41,6 +48,11 @@ final class AppModel: ObservableObject {
     private var needsOpening = true
     private var backgroundTask = UIBackgroundTaskIdentifier.invalid
 
+    var mode: CameraMode? { source?.mode }
+    var zoomPresets: [Double] { plan.presets }
+    /// Changing the lens can restart the camera, so it has to wait until nothing is being recorded or saved.
+    private var canChangeLens: Bool { status == .ready || status == .starting }
+    var zoomRange: ClosedRange<Double> { plan.zoomRange(on: source?.lens ?? .main, canChangeLens: canChangeLens) }
     var isRecording: Bool { status == .recording || status == .paused }
     var nearLimit: Bool { isRecording && readings.limitUs - readings.recordedUs < 30_000_000 }
     var fpsIsLow: Bool { mode.map { readings.fps > 0 && readings.fps < Double($0.fps) * 0.9 } ?? false }
@@ -105,7 +117,7 @@ final class AppModel: ObservableObject {
                 return
             }
             let saved = settings.data(forKey: "mode").flatMap { try? JSONDecoder().decode(CameraMode.self, from: $0) }
-            engine.start(preferred: saved)
+            engine.start(preferred: chosen ?? saved, zoom: zoom)
         }
     }
 
@@ -134,11 +146,14 @@ final class AppModel: ObservableObject {
 
     private func handle(_ event: CameraEngine.Event) {
         switch event {
-        case .ready(let newMode, let newMenu):
-            mode = newMode
-            menu = newMenu
+        case .ready(let newSource, let newChosen, let newPlan, let newCamera):
+            source = newSource
+            chosen = newChosen
+            plan = newPlan
+            menu = newPlan.menu
             if !isRecording && status != .saving { status = .ready }
-            followRotation()
+            followRotation(of: newCamera)
+            applyZoom() // the fingers may have moved on
         case .failed(let text):
             message = text
             needsOpening = true
@@ -168,6 +183,7 @@ final class AppModel: ObservableObject {
         }
         message = texts.compactMap { $0 }.joined(separator: " ")
         status = .ready
+        applyZoom()
         endBackgroundTask()
         // The user may have come back while this was saving.
         if !isInBackground { open() }
@@ -175,8 +191,9 @@ final class AppModel: ObservableObject {
 
     private func keepScreenOn(_ on: Bool) { UIApplication.shared.isIdleTimerDisabled = on }
 
-    private func followRotation() {
-        guard rotation == nil, let device = engine.device else { return applyRotation() }
+    private func followRotation(of newCamera: AVCaptureDevice?) {
+        guard let device = newCamera, device != camera else { return applyRotation() }
+        camera = device
         let coordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: preview)
         rotation = coordinator
         rotationObserver = coordinator.observe(\.videoRotationAngleForHorizonLevelPreview) { [weak self] _, _ in
@@ -223,9 +240,29 @@ final class AppModel: ObservableObject {
     func pauseOrResume() { engine.setPaused(status == .recording) }
 
     func choose(_ newMode: CameraMode) {
-        guard status == .ready, newMode != mode else { return }
+        guard status == .ready, newMode != chosen else { return }
         settings.set(try? JSONEncoder().encode(newMode), forKey: "mode")
-        engine.change(to: newMode)
+        chosen = newMode
+        applyZoom()
+    }
+
+    func setZoom(_ wanted: Double) {
+        let range = zoomRange
+        zoom = min(max(wanted, range.lowerBound), range.upperBound)
+        applyZoom()
+    }
+
+    /// Changes the lens if this zoom needs another one.
+    private func applyZoom() {
+        // While the camera restarts, `ready` calls this again.
+        guard let source, let chosen, !needsOpening, status != .starting else { return }
+        let best = canChangeLens ? plan.source(for: chosen, zoom: zoom, current: source.lens) : source
+        if best == source {
+            engine.setZoom(factor: plan.factor(zoom: zoom, on: source.lens))
+        } else {
+            status = .starting
+            engine.change(to: best, chosen: chosen, zoom: zoom)
+        }
     }
 
     func changeReplayLength(by seconds: Int) {

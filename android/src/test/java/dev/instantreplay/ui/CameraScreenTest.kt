@@ -51,7 +51,7 @@ class CameraScreenTest {
                 openReplay = { taps += "open" }, closeReplay = { taps += "close" }, step = { taps += "step $it" },
                 deleteLast = { taps += "delete" }, play = { taps += "play" }, speed = { taps += "speed" },
                 seek = { taps += "seek $it" }, saveFrame = { taps += "photo" }, saveReplay = { taps += "video" }, moveControls = { taps += it.name },
-                toggleDetails = { taps += "details" },
+                toggleDetails = { taps += "details" }, ultrawide = { taps += "ultrawide $it" },
             ),
         )
     }
@@ -322,6 +322,36 @@ class CameraScreenTest {
         assertEquals(0.5f, recordPosition().x, 0.01f)
         assertTrue(taps.none { it.contains("LEFT") })
     }
+
+    private fun checkLensButtons() {
+        val wide = mode.copy(cameraId = "2", fps = 30, highSpeed = false, view = 0.47f)
+        var state by mutableStateOf(CameraUiState(Status.READY, mode, listOf(mode), lastClip = clip, replayUs = 1, ultrawideView = 0.47f))
+        screen.setContent {
+            CameraScreen(state, replay, 5, {}, {}, CameraActions(ultrawide = { taps += "ultrawide $it" }), liveIsWide = true)
+        }
+        screen.onNodeWithText("0.5×").assertIsDisplayed()
+        tap("Main lens") // already in use
+        tap("Ultrawide lens")
+        assertEquals(listOf("ultrawide true"), taps)
+        state = state.copy(mode = wide, modes = listOf(wide))
+        screen.onNodeWithText("1080p · 30 fps", substring = true).assertIsDisplayed()
+        tap("Main lens")
+        assertEquals("ultrawide false", taps.last())
+        val bounds = listOf("Ultrawide lens", "Main lens", "Shorter replay", "Longer replay", "Start recording").map {
+            screen.onNodeWithContentDescription(it).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        }
+        for (a in bounds) for (b in bounds) if (a !== b) assertTrue("$a covers $b", !a.overlaps(b))
+        state = state.copy(status = Status.RECORDING)
+        screen.onNodeWithContentDescription("Main lens").assertDoesNotExist()
+        state = state.copy(status = Status.READY, ultrawideView = null)
+        screen.onNodeWithContentDescription("Main lens").assertDoesNotExist()
+    }
+
+    @Config(qualifiers = "w360dp-h760dp-port")
+    @Test fun `lens buttons on an upright S10e`() = checkLensButtons()
+
+    @Config(qualifiers = "w760dp-h360dp-land")
+    @Test fun `lens buttons on a sideways S10e`() = checkLensButtons()
 
     @Test fun `no delete button without a clip`() {
         show(CameraUiState(Status.READY, mode, listOf(mode)))

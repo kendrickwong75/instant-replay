@@ -4,6 +4,7 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
 import android.media.MediaCodec
+import android.os.Build
 import android.util.Size
 
 /** Reads what the phone claims to support. A claim is not proof, so DeviceProbe tests each mode. */
@@ -18,13 +19,45 @@ class CameraModeFinder(private val manager: CameraManager) {
         } ?: ids.firstOrNull()
     }
 
+    /** Every way to reach the ultrawide lens that belongs to the main camera, best first. */
+    fun ultrawideLenses(mainId: String): List<Lens> {
+        val main = optics(mainId) ?: return emptyList()
+        val info = manager.getCameraCharacteristics(mainId)
+        val facing = info[CameraCharacteristics.LENS_FACING]
+        val others = manager.cameraIdList.filter {
+            it != mainId && manager.getCameraCharacteristics(it)[CameraCharacteristics.LENS_FACING] == facing
+        }
+        return Lens.ultrawides(
+            main, minZoom(info), others.mapNotNull(::optics), info.physicalCameraIds.mapNotNull(::optics))
+    }
+
+    /** Null for depth and infrared cameras, which do not make normal pictures. */
+    private fun optics(id: String): Lens.Companion.Optics? {
+        val info = manager.getCameraCharacteristics(id)
+        val normal = info[CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES]
+            ?.contains(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_BACKWARD_COMPATIBLE) == true
+        val colors = info[CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT]
+        val isGray = colors == CameraMetadata.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_MONO ||
+            colors == CameraMetadata.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_NIR
+        val focal = info[CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS]?.minOrNull() ?: 0f
+        val width = info[CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE]?.width ?: 0f
+        if (!normal || isGray || focal <= 0 || width <= 0) return null
+        return Lens.Companion.Optics(id, focal, width)
+    }
+
+    private fun minZoom(info: CameraCharacteristics): Float =
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) 1f
+        else info[CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE]?.lower ?: 1f
+
     /** Widescreen modes worth testing, largest and fastest first. */
-    fun candidates(cameraId: String): List<CameraMode> {
-        val info = manager.getCameraCharacteristics(cameraId)
+    fun candidates(lens: Lens): List<CameraMode> {
+        val cameraId = lens.cameraId
+        val info = manager.getCameraCharacteristics(lens.physicalId ?: cameraId)
         val map = info[CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP] ?: return emptyList()
         val modes = mutableSetOf<CameraMode>()
 
-        if (supportsHighSpeed(info)) {
+        // Android does not allow high speed for a lens inside a combined camera.
+        if (supportsHighSpeed(info) && lens.physicalId == null) {
             for (size in map.highSpeedVideoSizes.filter(::isUsableSize)) {
                 // Recording with a live preview requires a fixed range, such as [240, 240].
                 map.getHighSpeedVideoFpsRangesFor(size)
@@ -44,7 +77,9 @@ class CameraModeFinder(private val manager: CameraManager) {
                 modes += CameraMode(cameraId, size.width, size.height, fps, false)
             }
         }
-        return modes.sortedWith(compareByDescending<CameraMode> { it.pixels }.thenByDescending { it.fps })
+        return modes.map {
+            it.copy(view = lens.view, zoomRatio = lens.zoomRatio, physicalId = lens.physicalId)
+        }.sortedWith(compareByDescending<CameraMode> { it.pixels }.thenByDescending { it.fps })
     }
 
     /** Everything each camera advertises, for the report. */
@@ -63,6 +98,8 @@ class CameraModeFinder(private val manager: CameraManager) {
             appendLine("  normal fps ranges: " +
                 info[CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES].orEmpty().joinToString())
             appendLine("  high-speed capability: ${if (supportsHighSpeed(info)) "yes" else "no"}")
+            if (minZoom(info) < 1f) appendLine("  lowest zoom: ${minZoom(info)}")
+            if (info.physicalCameraIds.isNotEmpty()) appendLine("  combines lenses: ${info.physicalCameraIds.joinToString()}")
             val map = info[CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP]
             if (map == null) {
                 appendLine("  no stream sizes listed")

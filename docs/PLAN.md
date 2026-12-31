@@ -83,6 +83,15 @@ With the phone sideways, the controls are together in the bottom right corner. D
 
 Since 0.8.4, holding + or − and swiping on the text also change the replay length.
 
+## Version 0.9: ultrawide lens
+- **Android finds the lens in three ways:** a zoom below 1 on the main camera, a separate rear camera (Galaxy S10e), or a lens inside a combined camera. Each way is tested with a real recording, and the fastest one gets a button. No button appears if none works.
+- **Android changes lenses only between recordings,** because the camera has to restart. After an update, the app tests every phone once more.
+- **Galaxy S10e:** its ultrawide lens advertises 30 fps at 1080p and no high-speed mode, so expect 30 fps there and 120 fps on the main lens.
+- **iPhone, usually at 60 fps:** a combined camera of iOS zooms through all lenses without a gap, also while recording.
+- **iPhone, faster modes:** combined cameras often lack these, so the app changes the lens itself, and only between recordings. If the ultrawide lens is slower, the app uses its fastest rate and shows it.
+- **Both start with the main lens** after every launch, like the camera app of the iPhone.
+- **IPA file:** GitHub builds it after every change in `ios/` and puts it in `download/`. It is not signed; Sideloadly signs it for the user.
+
 ## Build phases
 Each phase ends with something you can run on the phone.
 
