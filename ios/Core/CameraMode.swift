@@ -20,6 +20,9 @@ struct CameraMode: Hashable, Codable {
     /// Every 15th frame is a keyframe, which costs extra, so these rates are higher than usual.
     var bitRate: Int { min(max(width * height * fps / 10, 20_000_000), 80_000_000) }
 
+    /// The camera format does not matter to the user.
+    func looksLike(_ other: CameraMode) -> Bool { height == other.height && fps == other.fps }
+
     /// The simplest format that reaches this rate. It usually has the best picture.
     static func match(_ formats: [FormatInfo], height: Int, fps: Int) -> CameraMode? {
         formats.enumerated()
@@ -28,7 +31,7 @@ struct CameraMode: Hashable, Codable {
             .map { CameraMode(width: $1.width, height: height, fps: fps, formatIndex: $0) }
     }
 
-    /// The default first: 1080p at its fastest rate, then 1080p at 60 fps, then larger sizes
+    /// The default first: 1080p at its fastest rate, then 1080p at 120 and 60 fps, then larger sizes
     /// that reach at least 60 fps. Sizes below 1080p are never offered.
     static func menu(from formats: [FormatInfo]) -> [CameraMode] {
         let usable = formats.enumerated().filter { _, format in
@@ -44,7 +47,7 @@ struct CameraMode: Hashable, Codable {
                 (a.element.maxFps, a.element.isBinned ? 0 : 1) < (b.element.maxFps, b.element.isBinned ? 0 : 1)
             }!
             var modes = [mode(fastest, fps: fastest.element.maxFps)]
-            if fastest.element.maxFps > 60, let standard = match(formats, height: height, fps: 60) { modes.append(standard) }
+            modes += [120, 60].filter { $0 < fastest.element.maxFps }.compactMap { match(formats, height: height, fps: $0) }
             return modes
         }
     }

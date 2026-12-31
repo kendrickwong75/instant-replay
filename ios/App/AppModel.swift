@@ -27,6 +27,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var isSavingReplay = false
     /// Result of that. Stays when the replay is closed.
     @Published private(set) var notice: String?
+    private var lensNotice: String?
     /// Measured frame rate and decoding time. Only useful for testing.
     @Published private(set) var showDetails: Bool
     /// Where the controls are when the phone is sideways.
@@ -240,16 +241,48 @@ final class AppModel: ObservableObject {
     func pauseOrResume() { engine.setPaused(status == .recording) }
 
     func choose(_ newMode: CameraMode) {
-        guard status == .ready, newMode != chosen else { return }
+        guard status == .ready else { return }
+        // The menu was tapped last, so it wins over the lens. Also if this mode is already chosen, but replaced.
+        if zoom < 1 && plan.isMainLensOnly(newMode) { zoom = 1 }
         settings.set(try? JSONEncoder().encode(newMode), forKey: "mode")
         chosen = newMode
         applyZoom()
     }
 
-    func setZoom(_ wanted: Double) {
-        let range = zoomRange
-        zoom = min(max(wanted, range.lowerBound), range.upperBound)
+    /// For a tap on a lens. It may replace the chosen mode, and says so.
+    func jump(to preset: Double) {
+        guard zoomRange.contains(preset) else {
+            if isRecording { show("Stop recording to change the lens.") }
+            return
+        }
+        zoom = preset
         applyZoom()
+        if preset < 1, let source, let chosen {
+            let used = plan.source(for: chosen, zoom: preset, current: source.lens).mode
+            if let text = LensPlan.notice(chosen: chosen, used: used) { show(text) }
+        }
+    }
+
+    /// For moving fingers. Never replaces the chosen mode, because that is easy to do by accident.
+    /// Returns false if the zoom had to stop at the main lens.
+    func pinch(to wanted: Double) -> Bool {
+        let range = zoomRange
+        let needsTap = zoom >= 1 && source?.lens != .both && chosen.map(plan.isMainLensOnly) == true
+        let lowest = needsTap ? max(1, range.lowerBound) : range.lowerBound
+        zoom = min(max(wanted, lowest), range.upperBound)
+        applyZoom()
+        return !(lowest == 1 && wanted < 1 && plan.presets.count > 1)
+    }
+
+    /// The ultrawide lens uses another mode than the chosen one.
+    var isReplaced: Bool {
+        guard let mode, let chosen else { return false }
+        return !mode.looksLike(chosen)
+    }
+
+    private func show(_ text: String) {
+        lensNotice = text
+        notice = text
     }
 
     /// Changes the lens if this zoom needs another one.
@@ -260,6 +293,7 @@ final class AppModel: ObservableObject {
         if best == source {
             engine.setZoom(factor: plan.factor(zoom: zoom, on: source.lens))
         } else {
+            if notice == lensNotice { notice = nil } // it is about the lens used until now
             status = .starting
             engine.change(to: best, chosen: chosen, zoom: zoom)
         }

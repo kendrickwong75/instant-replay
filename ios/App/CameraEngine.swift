@@ -218,6 +218,24 @@ final class CameraEngine: NSObject {
     private func use(_ source: Source, chosen: CameraMode, zoom: Double) throws {
         guard let device = cameras[source.lens] else { throw MediaError("no camera found") }
         let mode = source.mode
+        try connect(device, mode, zoomFactor: plan.factor(zoom: zoom, on: source.lens))
+
+        let newEncoder = try VideoEncoder(mode: mode, onFrame: { [weak self] sample in
+            guard let self else { return }
+            self.mediaQueue.async { self.handle(video: sample) }
+        }, onError: { [weak self] status in
+            self?.stopRecording(reason: "Stopped: the video encoder failed (error \(status)).")
+        })
+        videoQueue.sync { encoder = newEncoder }
+        mediaQueue.async { [self] in
+            self.mode = mode
+            meter = FpsMeter()
+        }
+        send(.ready(source, chosen: chosen, plan, device))
+    }
+
+    /// All changes take effect together when this returns.
+    private func connect(_ device: AVCaptureDevice, _ mode: CameraMode, zoomFactor: Double) throws {
         session.beginConfiguration()
         defer { session.commitConfiguration() }
         if input?.device != device {
@@ -234,21 +252,8 @@ final class CameraEngine: NSObject {
         device.activeVideoMinFrameDuration = frameTime
         device.activeVideoMaxFrameDuration = frameTime // no slower in the dark either
         nextZoom.withLock { $0 = nil }
-        Self.zoom(device, plan.factor(zoom: zoom, on: source.lens))
+        Self.zoom(device, zoomFactor)
         device.unlockForConfiguration()
-
-        let newEncoder = try VideoEncoder(mode: mode, onFrame: { [weak self] sample in
-            guard let self else { return }
-            self.mediaQueue.async { self.handle(video: sample) }
-        }, onError: { [weak self] status in
-            self?.stopRecording(reason: "Stopped: the video encoder failed (error \(status)).")
-        })
-        videoQueue.sync { encoder = newEncoder }
-        mediaQueue.async { [self] in
-            self.mode = mode
-            meter = FpsMeter()
-        }
-        send(.ready(source, chosen: chosen, plan, device))
     }
 
     // MARK: Recording
@@ -373,9 +378,9 @@ final class CameraEngine: NSObject {
 
     func simStart() {
         guard Self.timer == nil else { return }
-        func f(_ fps: Int) -> FormatInfo { FormatInfo(width: 1920, height: 1080, maxFps: fps, isBinned: false) }
+        func f(_ fps: Int, _ h: Int = 1080) -> FormatInfo { FormatInfo(width: h * 16 / 9, height: h, maxFps: fps, isBinned: false) }
         plan = ProcessInfo.processInfo.environment["LENSES"] == nil
-            ? LensPlan(main: [f(60)]) : LensPlan(main: [f(60), f(120)], ultraWide: [f(60)], both: [f(60)])
+            ? LensPlan(main: [f(60)]) : LensPlan(main: [f(60), f(240), f(120, 2160)], ultraWide: [f(60), f(120)], both: [f(60)])
         let first = plan.menu[0]
         simUse(Source(lens: .main, mode: first), chosen: first, zoom: 1)
         let timer = DispatchSource.makeTimerSource(queue: videoQueue)

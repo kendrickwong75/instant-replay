@@ -73,8 +73,12 @@ struct CameraScreen: View {
                     .zIndex(2)
                 }
                 if let notice = model.notice {
+                    // Keeps clear of the menu, whose text may just have changed, and of the controls.
+                    let isLow = !replay.isOpen && isSideways && model.corner.isTop
                     Notice(text: notice, onDone: model.dismissNotice)
-                        .frame(maxHeight: .infinity, alignment: .top)
+                        .frame(maxWidth: 340)
+                        .padding(.top, replay.isOpen || isSideways ? 0 : 56)
+                        .frame(maxHeight: .infinity, alignment: isLow ? .center : .top)
                         .zIndex(3)
                 }
             }
@@ -111,13 +115,16 @@ private struct ModeMenu: View {
             Menu {
                 ForEach(model.menu, id: \.self) { mode in
                     Button { model.choose(mode) } label: {
-                        if mode == model.chosen { Label(mode.label, systemImage: "checkmark") } else { Text(mode.label) }
+                        let text = mode.label + (model.plan.isMainLensOnly(mode) ? " (1× only)" : "")
+                        if mode == model.chosen { Label(text, systemImage: "checkmark") } else { Text(text) }
                     }
                 }
                 Divider()
                 Toggle("Show technical details", isOn: Binding(get: { model.showDetails }, set: { _ in model.toggleDetails() }))
             } label: {
-                Text((model.mode?.label ?? "Starting…") + (model.status == .ready ? "  ▾" : "")).font(.headline)
+                Text((model.mode?.label ?? "Starting…") + (model.status == .ready ? "  ▾" : ""))
+                    .font(.headline)
+                    .foregroundStyle(model.isReplaced ? AnyShapeStyle(.orange) : AnyShapeStyle(.tint))
             }
             .disabled(model.status != .ready)
             let fps = Int(model.readings.fps.rounded())

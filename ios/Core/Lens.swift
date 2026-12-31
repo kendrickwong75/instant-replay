@@ -38,15 +38,34 @@ struct LensPlan {
         return Source(lens: .main, mode: chosen)
     }
 
-    /// The same size and frame rate if possible. Otherwise the fastest 1080p, but not faster than chosen.
+    /// The same mode if possible. Otherwise the frame rate matters most, because the app is made
+    /// for looking at fast movements. Then the size.
     private func ultraWideMode(for chosen: CameraMode) -> CameraMode? {
-        if let same = CameraMode.match(ultraWide, height: chosen.height, fps: chosen.fps) { return same }
-        guard let fastest = CameraMode.menu(from: ultraWide).first else { return nil }
-        return fastest.fps <= chosen.fps ? fastest : CameraMode.match(ultraWide, height: fastest.height, fps: chosen.fps)
+        let usable = ultraWide.filter {
+            $0.width * 9 == $0.height * 16 && $0.height <= chosen.height
+                && ($0.height == 1080 || ($0.height > 1080 && $0.maxFps >= 60))
+        }
+        guard let fastest = usable.map(\.maxFps).max() else { return nil }
+        let fps = min(fastest, chosen.fps)
+        let height = usable.filter { $0.maxFps >= fps }.map(\.height).max()!
+        return CameraMode.match(ultraWide, height: height, fps: fps)
+    }
+
+    private var hasUltraWide: Bool { !CameraMode.menu(from: ultraWide).isEmpty }
+
+    /// True if this phone has an ultrawide lens, but not for this mode.
+    func isMainLensOnly(_ mode: CameraMode) -> Bool {
+        hasUltraWide && CameraMode.match(both, height: mode.height, fps: mode.fps) == nil
+            && ultraWideMode(for: mode)?.looksLike(mode) != true
+    }
+
+    /// Tells the user what changed. Nil if nothing did.
+    static func notice(chosen: CameraMode, used: CameraMode) -> String? {
+        used.looksLike(chosen) ? nil : "Ultrawide has no \(chosen.label). Using \(used.label)."
     }
 
     func zoomRange(on lens: Lens, canChangeLens: Bool) -> ClosedRange<Double> {
-        let reachesWide = lens != .main || (canChangeLens && !CameraMode.menu(from: ultraWide).isEmpty)
+        let reachesWide = lens != .main || (canChangeLens && hasUltraWide)
         return (reachesWide ? widest : 1)...Self.maxZoom
     }
 
@@ -54,7 +73,7 @@ struct LensPlan {
     func factor(zoom: Double, on lens: Lens) -> Double { max(1, lens == .main ? zoom : zoom / widest) }
 
     /// The zooms with their own button.
-    var presets: [Double] { CameraMode.menu(from: ultraWide).isEmpty ? [1] : [widest, 1] }
+    var presets: [Double] { hasUltraWide ? [widest, 1] : [1] }
 
     /// Such as "0.5×" or "1×".
     static func label(_ zoom: Double) -> String {
