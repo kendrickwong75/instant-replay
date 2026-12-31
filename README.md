@@ -26,7 +26,7 @@ resolution label. Requires Android 10 (API 29) or newer.
 The tests that check real video files need `ffmpeg` installed. Without it they are skipped.
 
 ## iPhone app
-**Status: first version. Not yet built with Xcode or run on an iPhone.** Needs iOS 17 (iPhone XS / XR or newer).
+**Status: first version. GitHub builds it with Xcode 16.4 and its tests pass, but it has not run on an iPhone yet.** Needs iOS 17 (iPhone XS / XR or newer).
 
 1. On a Mac with Xcode 16 or newer, open `ios/InstantReplay.xcodeproj`.
 2. Select the InstantReplay target > Signing & Capabilities, and choose your team. A free Apple ID works;
