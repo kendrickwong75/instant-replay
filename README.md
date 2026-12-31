@@ -39,7 +39,7 @@ file on the phone and allow installing from this source when Android asks. For t
 The Android app is in `app/`, the iPhone app in `ios/`. They are separate native apps with the same features.
 The full design is in [docs/PLAN.md](docs/PLAN.md).
 
-## Run the Android app
+<!--## Run the Android app
 1. Open this folder in Android Studio and connect the phone with USB debugging on.
 2. Press Run, or use a terminal: `./gradlew :app:installDebug`
 
@@ -49,18 +49,15 @@ resolution label. Requires Android 10 (API 29) or newer.
 ## Test the Android app
 `./gradlew :app:testDebugUnitTest`
 
-The tests that check real video files need `ffmpeg` installed. Without it they are skipped.
+The tests that check real video files need `ffmpeg` installed. Without it they are skipped.-->
 
 ## iPhone app
-**Status: not yet run on a real iPhone.** It has the same features as Android 0.8.4. GitHub builds it with Xcode, and it was
-tested in an iPhone simulator with artificial video, because a simulator has no camera. Needs iOS 17 (iPhone XS / XR or newer).
+**Status: not yet run on a real iPhone.** Needs iOS 17 (iPhone XS / XR or newer).
 
 1. On a Mac with Xcode 16 or newer, open `ios/InstantReplay.xcodeproj`.
 2. Select the InstantReplay target > Signing & Capabilities, and choose your team. A free Apple ID works;
    apps signed with one stop opening after 7 days and must be installed again. If Xcode says the bundle
    identifier is taken, change it to something unique.
-3. Connect the iPhone, turn on Settings > Privacy & Security > Developer Mode, and press Run. The iOS
-   Simulator has no camera.
+3. Connect the iPhone, turn on Settings > Privacy & Security > Developer Mode, and press Run.
 
-Test the shared logic, on a Mac or on Linux with Swift installed: `cd ios && swift test`.
-`.github/workflows/ios.yml` builds the app on a Mac at GitHub after every push.
+If you read this far, congrats on having an attention span. Let me know what devices you've tried this on on discord @henny.kenny
