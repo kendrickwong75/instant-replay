@@ -87,9 +87,9 @@ final class SimTests: XCTestCase {
         check(frame.1 > n0 + 60, "while paused: \(n0) frames at \(five) s, \(frame.1) at \(longer) s")
         b("Close replay").tap(); sleep(1); b("Stop recording").tap()
         check(b("Delete last").waitForExistence(timeout: 15), "recording saved"); shot("11-end")
-        b("1080p · 60 fps  ▾").tap(); sleep(1); shot("12-menu")
+        touch("1080p · 60 fps  ▾"); sleep(1); shot("12-menu")
         let details = b("Show technical details").exists ? b("Show technical details") : app.switches["Show technical details"].firstMatch
-        details.tap(); sleep(1)
+        details.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); sleep(1)
         check(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'measured'")).firstMatch.exists || app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Only'")).firstMatch.exists, "details shown"); shot("13-details")
     }
 }
