@@ -24,21 +24,21 @@ struct Zoom: Equatable {
 
 /// Turns a sideways drag into steps. Stops at both ends, and turning back works at once.
 struct DragStepper {
-    static let pointsPerStep = 8.0
-
+    private let pointsPerStep: Double
     private(set) var position: Int
     private let range: ClosedRange<Int>
     private var used = 0.0
 
-    init(position: Int, in range: ClosedRange<Int>) {
+    init(position: Int, in range: ClosedRange<Int>, pointsPerStep: Double = 8) {
+        self.pointsPerStep = pointsPerStep
         self.position = position
         self.range = range
     }
 
     /// `total` is the distance since the drag began. Returns the new position, or nil if it did not change.
     mutating func drag(to total: Double) -> Int? {
-        let steps = Int((total - used) / Self.pointsPerStep)
-        used += Double(steps) * Self.pointsPerStep
+        let steps = Int((total - used) / pointsPerStep)
+        used += Double(steps) * pointsPerStep
         let target = min(max(position + steps, range.lowerBound), range.upperBound)
         guard target != position else { return nil }
         position = target

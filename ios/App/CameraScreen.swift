@@ -52,18 +52,26 @@ struct CameraScreen: View {
                 } else if isSideways {
                     PinchArea(model: model).zIndex(1.5)
                     CornerControls(model: model) { MessageBar(model: model) }.zIndex(2)
-                    ModeMenu(model: model)
-                        .padding(12)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity,
-                               alignment: model.corner == .topRight ? .bottomTrailing : .topTrailing)
-                        .zIndex(2)
+                    VStack(alignment: .trailing, spacing: 8) {
+                        // The menu stays in the corner itself.
+                        if model.corner == .topRight { ZoomScale(model: model) }
+                        ModeMenu(model: model)
+                        if model.corner != .topRight { ZoomScale(model: model) }
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity,
+                           alignment: model.corner == .topRight ? .bottomTrailing : .topTrailing)
+                    .zIndex(2)
                 } else {
                     PinchArea(model: model).zIndex(1.5)
                     VStack {
                         HStack(alignment: .top) {
                             if model.isRecording { RecordingInfo(model: model, compact: false) }
                             Spacer()
-                            ModeMenu(model: model)
+                            VStack(alignment: .trailing, spacing: 8) {
+                                ModeMenu(model: model)
+                                ZoomScale(model: model)
+                            }
                         }
                         Spacer()
                         MessageBar(model: model)
@@ -77,7 +85,7 @@ struct CameraScreen: View {
                     let isLow = !replay.isOpen && isSideways && model.corner.isTop
                     Notice(text: notice, onDone: model.dismissNotice)
                         .frame(maxWidth: 340)
-                        .padding(.top, replay.isOpen || isSideways ? 0 : 56)
+                        .padding(.top, replay.isOpen || isSideways ? 0 : 116)
                         .frame(maxHeight: .infinity, alignment: isLow ? .center : .top)
                         .zIndex(3)
                 }
@@ -92,7 +100,6 @@ struct CameraScreen: View {
     /// Used when the phone is upright. Sideways, see CornerControls.
     private var uprightControls: some View {
         VStack(spacing: 14) {
-            ZoomControl(model: model)
             ReplayLengthControl(model: model)
             ZStack {
                 HStack {

@@ -72,8 +72,11 @@ struct LensPlan {
     /// iOS counts from the widest picture of the camera in use.
     func factor(zoom: Double, on lens: Lens) -> Double { max(1, lens == .main ? zoom : zoom / widest) }
 
-    /// The zooms with their own button.
-    var presets: [Double] { hasUltraWide ? [widest, 1] : [1] }
+    /// Marks of the zoom scale, in tenths: 5 is 0.5×. Only one if there is no ultrawide lens.
+    var scale: ClosedRange<Int> { (hasUltraWide ? min(Int((widest * 10).rounded()), 10) : 10)...10 }
+
+    /// The first mark is the full picture of the ultrawide lens, which is not always exactly 0.5.
+    func zoom(atMark mark: Int) -> Double { mark <= scale.lowerBound && mark < 10 ? widest : Double(mark) / 10 }
 
     /// Such as "0.5×" or "1×".
     static func label(_ zoom: Double) -> String {

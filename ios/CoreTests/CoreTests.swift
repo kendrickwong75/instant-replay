@@ -108,8 +108,16 @@ final class LensTests: XCTestCase {
     func testPhonesWithoutUltraWideOnlyZoomIn() {
         let old = LensPlan(main: [format(1080, 240)])
         XCTAssertEqual(old.zoomRange(on: .main, canChangeLens: true), 1...8)
-        XCTAssertEqual(old.presets, [1])
+        XCTAssertEqual(old.scale, 10...10)
+        XCTAssertEqual(old.zoom(atMark: 10), 1)
         XCTAssertEqual(old.source(for: old.menu[0], zoom: 0.5, current: .main).lens, .main)
+    }
+
+    func testZoomScaleHasAMarkForEachTenth() {
+        XCTAssertEqual(plan.scale.map(plan.zoom(atMark:)), [0.5, 0.6, 0.7, 0.8, 0.9, 1])
+        var uneven = plan
+        uneven.widest = 0.48
+        XCTAssertEqual(uneven.scale.map(uneven.zoom(atMark:)), [0.48, 0.6, 0.7, 0.8, 0.9, 1])
     }
 
     func testZoomLabels() {

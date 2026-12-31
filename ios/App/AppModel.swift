@@ -50,7 +50,6 @@ final class AppModel: ObservableObject {
     private var backgroundTask = UIBackgroundTaskIdentifier.invalid
 
     var mode: CameraMode? { source?.mode }
-    var zoomPresets: [Double] { plan.presets }
     /// Changing the lens can restart the camera, so it has to wait until nothing is being recorded or saved.
     private var canChangeLens: Bool { status == .ready || status == .starting }
     var zoomRange: ClosedRange<Double> { plan.zoomRange(on: source?.lens ?? .main, canChangeLens: canChangeLens) }
@@ -249,16 +248,17 @@ final class AppModel: ObservableObject {
         applyZoom()
     }
 
-    /// For a tap on a lens. It may replace the chosen mode, and says so.
-    func jump(to preset: Double) {
-        guard zoomRange.contains(preset) else {
+    /// For the zoom scale. It may replace the chosen mode, and says so.
+    func setZoom(_ wanted: Double) {
+        guard zoomRange.contains(wanted) else {
             if isRecording { show("Stop recording to change the lens.") }
             return
         }
-        zoom = preset
+        let wasMain = zoom >= 1
+        zoom = wanted
         applyZoom()
-        if preset < 1, let source, let chosen {
-            let used = plan.source(for: chosen, zoom: preset, current: source.lens).mode
+        if wasMain && wanted < 1, let source, let chosen {
+            let used = plan.source(for: chosen, zoom: wanted, current: source.lens).mode
             if let text = LensPlan.notice(chosen: chosen, used: used) { show(text) }
         }
     }
@@ -271,7 +271,7 @@ final class AppModel: ObservableObject {
         let lowest = needsTap ? max(1, range.lowerBound) : range.lowerBound
         zoom = min(max(wanted, lowest), range.upperBound)
         applyZoom()
-        return !(lowest == 1 && wanted < 1 && plan.presets.count > 1)
+        return !(lowest == 1 && wanted < 1 && plan.scale.count > 1)
     }
 
     /// The ultrawide lens uses another mode than the chosen one.

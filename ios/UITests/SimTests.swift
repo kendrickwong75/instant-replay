@@ -100,17 +100,29 @@ final class SimTests: XCTestCase {
         app.launch()
         check(b("Start recording").waitForExistence(timeout: 20), "starts"); sleep(2)
         let live = app.descendants(matching: .any)["Live picture"].firstMatch
-        let wide = b("Ultrawide lens"), main = b("Main lens")
+        let scale = app.descendants(matching: .any)["Camera zoom"].firstMatch
+        func slide(_ marks: Double) {
+            let c = scale.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            c.press(forDuration: 0.05, thenDragTo: c.withOffset(CGVector(dx: marks * 14 + (marks < 0 ? -7 : 7), dy: 0)))
+        }
         func label(_ text: String) -> Bool { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", text)).firstMatch.exists }
-        func zoom() -> String { (wide.value as? String ?? "") + (main.value as? String ?? "") }
+        func zoom() -> String { scale.value as? String ?? "" }
         func notice(_ text: String) -> Bool { app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", text)).firstMatch.waitForExistence(timeout: 2) }
         func pick(_ now: String, _ next: String) { touch(now + "  ▾"); sleep(1); shot("m-\(next.prefix(9))"); b(next).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); sleep(2) }
         check(label("1080p · 240 fps") && zoom() == "1×", "main lens at 240: \(zoom())")
-        touch("Ultrawide lens")
-        check(notice("Ultrawide has no 1080p · 240 fps. Using 1080p · 120 fps."), "says what changed"); shot("20-notice")
+        scale.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        check(notice("Ultrawide has no 1080p · 240 fps. Using 1080p · 120 fps."), "says what changed"); shot("20-notice"); check(!app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Ultrawide has'")).firstMatch.frame.intersects(scale.frame), "message is clear of the scale")
         check(label("1080p · 120 fps") && zoom() == "0.5×", "ultrawide at 120: \(zoom())")
-        touch("Main lens"); sleep(2)
+        scale.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); sleep(2)
         check(label("1080p · 240 fps") && zoom() == "1×", "240 is restored"); check(!notice("Ultrawide has no"), "old message is gone")
+        slide(-3); check(notice("Ultrawide has no"), "sliding says what changed"); let there = zoom()
+        check(["0.6×", "0.7×", "0.8×"].contains(there) && label("1080p · 120 fps"), "slides to \(there)"); shot("21-slide")
+        slide(-9); sleep(1); check(zoom() == "0.5×", "stops at 0.5: \(zoom())")
+        slide(9); sleep(2); check(zoom() == "1×" && label("1080p · 240 fps"), "slides back to 1: \(zoom())")
+        live.pinch(withScale: 2.5, velocity: 2); sleep(1); check(zoom() != "1×" && !zoom().hasPrefix("0"), "zooms in: \(zoom())")
+        slide(-0.5); sleep(1); check(["1×", "0.9×"].contains(zoom()), "slides back from far: \(zoom())")
+        if zoom() != "1×" { slide(5) }
+        sleep(3)
         live.pinch(withScale: 0.2, velocity: -3); sleep(2)
         check(label("1080p · 240 fps") && zoom() == "1×", "pinch stops at 1×: \(zoom())")
         pick("1080p · 240 fps", "1080p · 120 fps"); check(label("1080p · 120 fps"), "120 is offered")
@@ -118,22 +130,24 @@ final class SimTests: XCTestCase {
         check(label("1080p · 120 fps") && zoom() == "0.5×", "pinch reaches ultrawide if it has the mode: \(zoom())"); check(!notice("Ultrawide has no"), "without a message")
         pick("1080p · 120 fps", "4K · 120 fps (1× only)")
         check(label("4K · 120 fps") && zoom() == "1×", "a 1× only mode returns to the main lens: \(zoom())")
-        touch("Ultrawide lens"); sleep(2); check(label("1080p · 120 fps"), "replaced by 1080p"); sleep(3)
+        scale.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); sleep(2); check(label("1080p · 120 fps"), "replaced by 1080p"); sleep(3)
         pick("1080p · 120 fps", "4K · 120 fps (1× only)"); check(label("4K · 120 fps") && zoom() == "1×", "picking it again also returns: \(zoom())")
         pick("4K · 120 fps", "1080p · 120 fps")
         b("Start recording").tap(); sleep(2)
-        touch("Ultrawide lens"); check(notice("Stop recording to change the lens."), "explains while recording"); shot("24-rec")
+        scale.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); check(notice("Stop recording to change the lens."), "explains while recording"); shot("24-rec")
         live.pinch(withScale: 0.3, velocity: -3); sleep(1); check(zoom() == "1×", "pinch out stays at 1: \(zoom())")
         live.pinch(withScale: 2, velocity: 2); sleep(1); check(zoom() != "1×" && b("Stop recording").exists, "zooms in while recording: \(zoom())")
         b("Stop recording").tap(); check(b("Delete last").waitForExistence(timeout: 15), "saved")
         pick("1080p · 120 fps", "1080p · 60 fps"); check(label("1080p · 60 fps"), "60 fps chosen")
         b("Start recording").tap(); sleep(2)
-        touch("Ultrawide lens"); sleep(2)
+        scale.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); sleep(2)
         check(zoom() == "0.5×" && b("Stop recording").exists, "60 fps changes the lens while recording: \(zoom())")
         b("Stop recording").tap(); check(b("Delete last").waitForExistence(timeout: 15), "saved again")
         pick("1080p · 60 fps", "1080p · 240 fps (1× only)"); XCUIDevice.shared.orientation = .landscapeLeft; sleep(2)
-        touch("Ultrawide lens"); check(notice("Ultrawide has no"), "sideways message"); shot("25-sideways")
+        scale.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); check(notice("Ultrawide has no"), "sideways message"); shot("25-sideways")
         let m = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Ultrawide has'")).firstMatch.frame, l = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '1080p'")).firstMatch.frame
+        let d = scale.frame, r = b("Longer replay").frame
+        check(!m.intersects(d) && !d.intersects(r) && !d.intersects(l), "scale is clear \(d) \(r)")
         check(!m.intersects(l), "message is clear of the label \(m) \(l)")
     }
 }
