@@ -36,18 +36,18 @@ file on the phone and allow installing from this source when Android asks. For t
 - **Keep the proof:** tap **Save** on the replay to save the current frame as a photo, or the replay clip as a video with sound. Recording continues while it saves.
 
 ## About the code
-The Android app is in `app/`, the iPhone app in `ios/`. They are separate native apps with the same features.
+The Android app is in `android/`, the iPhone app in `ios/`. They are separate native apps with the same features.
 The full design is in [docs/PLAN.md](docs/PLAN.md).
 
 <!--## Run the Android app
 1. Open this folder in Android Studio and connect the phone with USB debugging on.
-2. Press Run, or use a terminal: `./gradlew :app:installDebug`
+2. Press Run, or use a terminal: `./gradlew :android:installDebug`
 
 On first launch the app tests which camera speeds really work. To repeat that, tap the
 resolution label. Requires Android 10 (API 29) or newer.
 
 ## Test the Android app
-`./gradlew :app:testDebugUnitTest`
+`./gradlew :android:testDebugUnitTest`
 
 The tests that check real video files need `ffmpeg` installed. Without it they are skipped.-->
 
