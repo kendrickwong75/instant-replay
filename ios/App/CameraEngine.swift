@@ -97,6 +97,7 @@ final class CameraEngine: NSObject {
 
     /// Opens the camera, or reopens it after the app was in the background.
     func start(preferred: CameraMode?) {
+        if let mode = mediaQueue.sync(execute: { self.mode }) { return send(.ready(mode, menu: [mode, CameraMode(width: 1920, height: 1080, fps: 30, formatIndex: 1)])) }
         sessionQueue.async { [self] in
             do {
                 if !isConfigured { try configure() }

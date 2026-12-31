@@ -8,6 +8,7 @@ t.build_configurations.each { |c| c.build_settings.merge!("TEST_TARGET_NAME" => 
 p.save; s = Xcodeproj::XCScheme.new; s.add_build_target(app); s.add_test_target(t); s.set_launch_target(app); s.save_as(p.path, "Sim")' || { gem install xcodeproj; exit 1; }
 ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print([x["udid"] for k in sorted(d) if "iOS" in k for x in d[k] if x["name"] in ("iPhone 16","iPhone 15")][-1])')
 xcrun simctl boot $ID; xcrun simctl bootstatus $ID > /dev/null
+xcrun simctl privacy $ID grant photos $(sed -n 's/.*PRODUCT_BUNDLE_IDENTIFIER = \(.*\);/\1/p' InstantReplay.xcodeproj/project.pbxproj | grep -v simtests | head -1); echo "RES grant $?"
 xcodebuild test -project InstantReplay.xcodeproj -scheme Sim -destination id=$ID -derivedDataPath /tmp/dd > /tmp/test.log 2>&1; echo "RES xcodebuild exit $?"
 grep -E 'error:|warning: .*App/|^RES|SIM |TEST (SUCC|FAIL)|crash' /tmp/test.log | sort -u | cut -c1-300 | head -80; grep '^RES' /tmp/test.log
 BID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' /tmp/dd/Build/Products/Debug-iphonesimulator/InstantReplay.app/Info.plist)
