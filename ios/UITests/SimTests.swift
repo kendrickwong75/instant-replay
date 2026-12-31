@@ -12,6 +12,8 @@ final class SimTests: XCTestCase {
     var frame: (Int, Int) { let t = app.staticTexts.matching(NSPredicate(format: "label MATCHES '[0-9]+/[0-9]+'")).firstMatch.label.split(separator: "/"); return (Int(t[0]) ?? -1, Int(t[1]) ?? -1) }
     var picture: XCUIElement { app.descendants(matching: .any)["Replay picture"].firstMatch }
 
+    func touch(_ name: String) { let e = b(name); say("touch \(name) \(e.frame) hittable \(e.isHittable)"); e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+
     func testEverything() {
         continueAfterFailure = true
         app.launch()
@@ -67,15 +69,15 @@ final class SimTests: XCTestCase {
         check(frame.0 > before + 10 && frame.0 < before + 24, "swipe steps \(before) -> \(frame.0)")
         check(b("Reset zoom").exists, "zoom stays")
         say("PHOTO position \(frame.0)")
-        b("Save from replay").tap(); sleep(1); shot("7-menu")
-        b("Save this frame as a photo").tap()
+        touch("Save from replay"); sleep(1); shot("7-menu")
+        touch("Save this frame as a photo")
         let notice = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Saved' OR label BEGINSWITH 'Could not'")).firstMatch
         check(notice.waitForExistence(timeout: 10), "photo notice"); say("photo: \(notice.label)")
         sleep(5)
         check(!notice.exists, "notice goes away")
-        b("Save from replay").tap(); sleep(1); b("Save this replay as a video").tap()
+        touch("Save from replay"); sleep(1); touch("Save this replay as a video")
         check(notice.waitForExistence(timeout: 20), "video notice"); say("video: \(notice.label)"); shot("8-saved")
-        b("Reset zoom").tap(); sleep(1); check(!b("Reset zoom").exists, "zoom resets")
+        touch("Reset zoom"); sleep(1); check(!b("Reset zoom").exists, "zoom resets")
         b("Play replay").tap(); sleep(1); check(b("Pause replay").exists, "plays"); b("Pause replay").tap()
         XCUIDevice.shared.orientation = .portrait; sleep(2); shot("9-large-upright")
         picture.tap(); sleep(1); check(b("Replay speed").exists, "tap goes back"); shot("10-split-upright")

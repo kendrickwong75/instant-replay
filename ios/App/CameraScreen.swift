@@ -199,10 +199,9 @@ struct ReplayLengthControl: View {
     }
 
     private func button(_ image: String, _ label: String, by seconds: Int) -> some View {
-        Button { model.changeReplayLength(by: seconds) } label: {
+        HoldButton(every: .milliseconds(100)) { model.changeReplayLength(by: seconds) } label: {
             Image(systemName: image).frame(width: 56, height: 48).contentShape(Rectangle())
         }
-        .buttonRepeatBehavior(.enabled)
         .accessibilityLabel(label)
     }
 }
@@ -366,11 +365,12 @@ private struct StepButton: View {
     let frames: Int
 
     var body: some View {
-        Button { replay.step(frames) } label: {
-            Image(systemName: frames < 0 ? "backward.frame.fill" : "forward.frame.fill").font(.title2).frame(width: 48, height: 36)
+        HoldButton(every: .milliseconds(70)) { replay.step(frames) } label: {
+            Image(systemName: frames < 0 ? "backward.frame.fill" : "forward.frame.fill")
+                .font(.title2)
+                .frame(width: 68, height: 50)
+                .background(.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 12))
         }
-        .buttonStyle(.bordered)
-        .buttonRepeatBehavior(.enabled)
         .accessibilityLabel(frames < 0 ? "Previous frame" : "Next frame")
     }
 }

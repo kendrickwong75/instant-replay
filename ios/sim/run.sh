@@ -13,4 +13,4 @@ grep -E 'error:|warning: .*App/|^RES|SIM |TEST (SUCC|FAIL)|crash' /tmp/test.log 
 BID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' /tmp/dd/Build/Products/Debug-iphonesimulator/InstantReplay.app/Info.plist)
 D=$(xcrun simctl get_app_container $ID $BID data); ls -la "$D/Documents" | sed 's/^/RES /'
 swiftc -suppress-warnings sim/check.swift -o /tmp/check && /tmp/check "$D"/Documents/*.{jpg,mov}
-cd /tmp/simshots; for f in *.jpg; do sips -Z 900 $f > /dev/null; done; tar cz . | base64 | sed 's/^/B64 /'
+cd /tmp/simshots; for f in *.jpg; do sips -Z 900 $f > /dev/null; done; tar cz . | base64 -b 76 | sed 's/^/B64 /'
