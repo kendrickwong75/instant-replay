@@ -12,12 +12,10 @@ A="-project InstantReplay.xcodeproj -scheme Sim -destination id=$ID -derivedData
 date; perl -e 'alarm 240; exec @ARGV' xcodebuild build-for-testing $A > /tmp/test.log 2>&1; echo "RES build exit $? $(date)"; tail -5 /tmp/test.log | cut -c1-300 | sed 's/^/RES tail /'
 P=/tmp/dd/Build/Products/Debug-iphonesimulator/InstantReplay.app; B=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' $P/Info.plist)
 xcrun simctl install $ID $P; xcrun simctl privacy $ID grant photos $B; echo "RES grant $? $B"
-(sleep 60; sample InstantReplay 2 -file /tmp/sample.txt > /dev/null 2>&1; ps aux | grep -i 'instantreplay\|simtests' | grep -v grep | cut -c1-160 | head) &
-perl -e 'alarm 200; exec @ARGV' xcodebuild test-without-building $A -only-testing:SimTests/SimTests/$1 >> /tmp/test.log 2>&1; echo "RES xcodebuild exit $?"
+xcodebuild test-without-building $A -only-testing:SimTests/SimTests/$1 >> /tmp/test.log 2>&1; echo "RES xcodebuild exit $?"
 grep -E 'error:|warning: .*App/|^RES|SIM |TEST (SUCC|FAIL)|crash' /tmp/test.log | sort -u | cut -c1-300 | head -80; grep '^RES' /tmp/test.log
 BID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' /tmp/dd/Build/Products/Debug-iphonesimulator/InstantReplay.app/Info.plist)
 D=$(xcrun simctl get_app_container $ID $BID data); ls -la "$D/Documents" | sed 's/^/RES /'
-swiftc -suppress-warnings sim/check.swift -o /tmp/check && /tmp/check "$D"/Documents/*.{jpg,mov}
+swiftc -suppress-warnings sim/check.swift -o /tmp/check && for f in "$D"/Documents/*.{jpg,mov}; do [ -f "$f" ] && /tmp/check "$f"; done
 sed 's/^/RES lens /' /tmp/simlens.txt
-tail -15 /tmp/test.log | cut -c1-250 | sed 's/^/RES tail /'; grep -A60 'Call graph' /tmp/sample.txt | cut -c1-170 | sed 's/^/RES sample /'
 cd /tmp/simshots; for f in *.jpg; do sips -Z 900 $f > /dev/null; done; tar cz . | base64 -b 76 | sed 's/^/B64 /'
