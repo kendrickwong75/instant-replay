@@ -9,6 +9,7 @@ import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.params.OutputConfiguration
 import android.hardware.camera2.params.SessionConfiguration
+import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
@@ -40,6 +41,13 @@ class CameraController(
     /** Many ultrawide lenses have a fixed focus. */
     private val canFocus = manager.getCameraCharacteristics(mode.physicalId ?: mode.cameraId)[
         CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES]?.contains(CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO) == true
+
+    private val sensor: Rect? =
+        manager.getCameraCharacteristics(mode.cameraId)[CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE]
+
+    private var session: CameraCaptureSession? = null
+    private var surfaces = emptyList<Surface>()
+    private var callback: CameraCaptureSession.CaptureCallback? = null
 
     @Volatile var error: String? = null
         private set
@@ -83,16 +91,12 @@ class CameraController(
         surfaces: List<Surface>,
         callback: CameraCaptureSession.CaptureCallback? = null,
         rateAtSessionSetup: Boolean = true,
+        /** See [Lens.view]. */
+        view: Float = mode.view,
     ) {
-        val request = device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
-            surfaces.forEach(::addTarget)
-            set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(mode.cameraFps, mode.cameraFps))
-            if (canFocus) set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
-            if (mode.zoomRatio != 1f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                set(CaptureRequest.CONTROL_ZOOM_RATIO, mode.zoomRatio)
-            }
-        }.build()
-
+        this.surfaces = surfaces
+        this.callback = callback
+        val request = request(view)
         val ready = CompletableFuture<CameraCaptureSession>()
         val config = SessionConfiguration(
             if (mode.highSpeed) SessionConfiguration.SESSION_HIGH_SPEED else SessionConfiguration.SESSION_REGULAR,
@@ -114,7 +118,28 @@ class CameraController(
         if (rateAtSessionSetup) config.sessionParameters = request
         device.createCaptureSession(config)
 
-        val session = ready.await("session setup")
+        session = ready.await("session setup")
+        repeat(request)
+    }
+
+    /** Changes the zoom while the camera keeps running. */
+    fun setView(view: Float) {
+        if (session != null) repeat(request(view))
+    }
+
+    private fun request(view: Float): CaptureRequest =
+        device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
+            surfaces.forEach(::addTarget)
+            set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(mode.cameraFps, mode.cameraFps))
+            if (canFocus) set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
+            val zoom = mode.cameraZoom(view)
+            if (zoom == 1f) return@apply
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) set(CaptureRequest.CONTROL_ZOOM_RATIO, zoom)
+            else if (sensor != null) set(CaptureRequest.SCALER_CROP_REGION, centerOf(sensor, zoom))
+        }.build()
+
+    private fun repeat(request: CaptureRequest) {
+        val session = checkNotNull(session)
         if (mode.highSpeed) {
             val burst = (session as CameraConstrainedHighSpeedCaptureSession).createHighSpeedRequestList(request)
             session.setRepeatingBurst(burst, callback, handler)
@@ -145,6 +170,15 @@ class CameraController(
         fun previewSize(mode: CameraMode): Size =
             if (mode.highSpeed) Size(mode.width, mode.height)
             else Size(minOf(mode.width, 1920), minOf(mode.height, 1080))
+
+        /** The middle of the sensor, which fills the picture at this zoom. For Android 10. */
+        fun centerOf(sensor: Rect, zoom: Float): Rect {
+            val width = (sensor.width() / zoom).toInt()
+            val height = (sensor.height() / zoom).toInt()
+            val left = (sensor.width() - width) / 2
+            val top = (sensor.height() - height) / 2
+            return Rect(left, top, left + width, top + height)
+        }
 
         private fun <T> CompletableFuture<T>.await(step: String): T = try {
             get(TIMEOUT_S, TimeUnit.SECONDS)

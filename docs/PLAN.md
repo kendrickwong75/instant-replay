@@ -85,7 +85,7 @@ Since 0.8.4, holding + or − and swiping on the text also change the replay len
 
 ## Version 0.9: ultrawide lens
 - **Android finds the lens in three ways:** a zoom below 1 on the main camera, a separate rear camera (Galaxy S10e), or a lens inside a combined camera. Each way is tested with a real recording, and the fastest one gets a button. No button appears if none works.
-- **Android changes lenses only between recordings,** because the camera has to restart. After an update, the app tests every phone once more.
+- **Android changes lenses only between recordings,** because the camera usually has to restart (see the zoom scale in version 0.9.1 for an exception). After an update, the app tests every phone once more.
 - **Galaxy S10e:** its ultrawide lens advertises 30 fps at 1080p and no high-speed mode, so expect 30 fps there and 120 fps on the main lens.
 - **iPhone, usually at 60 fps:** a combined camera of iOS zooms through all lenses without a gap, also while recording.
 - **iPhone, faster modes:** combined cameras often lack these, so the app changes the lens itself, and only between recordings. See version 0.9.1 for what happens if the ultrawide lens does not have the mode.
@@ -101,6 +101,7 @@ Rule: do what the user tapped last. If something has to change, keep the frame r
 - **Tap another lens while recording:** if the camera would have to restart, a message explains it and the recording continues.
 - **Menu:** also offers 120 fps for sizes that can go faster. Before, it had only the fastest rate and 60 fps.
 - **Zoom scale (iPhone, since 0.9.2):** a scale from 0.5× to 1× with a mark for each 0.1× replaces the two lens buttons. Swiping on it counts as a clear choice, like a tap, so it can replace the mode. It sits next to the resolution menu, away from the record button, because the lens and the frame rate depend on each other.
+- **Zoom scale (Android, since 0.9.2):** the same scale. Between the two ends, the phone crops the ultrawide picture while the camera keeps running, so this also works while recording. If a phone cannot crop it, the scale has only the two ends. If both lenses belong to one running camera and have the same mode, the lens can also change while recording.
 - **First test on a real iPhone (17 Pro Max, version 0.9.0):** camera, lenses, menu and saving to Photos work.
 
 ## Build phases

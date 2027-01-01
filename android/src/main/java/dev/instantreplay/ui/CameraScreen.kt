@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -75,7 +74,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 private val RecordRed = Color(0xFFE53935)
-private val Warning = Color(0xFFFFB300)
+internal val Warning = Color(0xFFFFB300)
 internal val LARGE_PANEL_HEIGHT = 116.dp
 internal val SIDE_BUTTONS_WIDTH = 88.dp
 internal val SLIDER_HEIGHT = 44.dp
@@ -86,7 +85,7 @@ class CameraActions(
     val record: () -> Unit = {},
     val pause: () -> Unit = {},
     val mode: (CameraMode) -> Unit = {},
-    val ultrawide: (Boolean) -> Unit = {},
+    val zoom: (Float) -> Unit = {},
     val clearLensNotice: () -> Unit = {},
     val recheck: () -> Unit = {},
     val retry: () -> Unit = {},
@@ -180,13 +179,18 @@ fun CameraScreen(
                 if (canRecord && sideways) {
                     CornerControls(state, replaySeconds, actions, corner, onCorner = { corner = it; actions.moveControls(it) })
                 }
-                val menuAtBottom = sideways && canRecord && corner == Corner.TOP_RIGHT
+                val menuAtBottom = sideways && corner == Corner.TOP_RIGHT
                 Row(
                     Modifier.align(if (menuAtBottom) Alignment.BottomEnd else Alignment.TopEnd).then(if (sideways) Modifier else Modifier.fillMaxWidth()).padding(16.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     if (state.isRecording && !sideways) Timer(state) else Box(Modifier)
-                    ModeMenu(state, actions, showDetails)
+                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // The menu stays in the corner itself.
+                        if (menuAtBottom) ZoomScale(state, actions)
+                        ModeMenu(state, actions, showDetails)
+                        if (!menuAtBottom) ZoomScale(state, actions)
+                    }
                 }
                 if (canRecord && !sideways) {
                     Controls(
@@ -199,7 +203,7 @@ fun CameraScreen(
             if (!replay.open) state.notice?.let {
                 // Keeps clear of the menu, whose text just changed, and of the controls.
                 val place = when {
-                    !sideways -> Modifier.align(Alignment.TopCenter).padding(top = 72.dp)
+                    !sideways -> Modifier.align(Alignment.TopCenter).padding(top = if (state.zoomMarks.isEmpty()) 72.dp else 136.dp)
                     corner.isTop -> Modifier.align(Alignment.Center)
                     else -> Modifier.align(Alignment.TopCenter)
                 }
@@ -323,7 +327,6 @@ private fun Controls(state: CameraUiState, replaySeconds: Int, actions: CameraAc
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         state.message?.let { Message(it, Modifier) }
-        LensButtons(state, actions)
         ReplayLengthControl(replaySeconds, actions)
         Box(Modifier.fillMaxWidth()) {
             PauseOrDeleteButton(
@@ -339,30 +342,6 @@ internal fun Message(text: String, modifier: Modifier) = Text(
     text, color = Color.White, fontSize = 13.sp, textAlign = TextAlign.Center,
     modifier = modifier.background(Scrim, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
 )
-
-/** While recording, the other lens is only dimmed: a tap explains why it cannot be used. */
-@Composable
-internal fun LensButtons(state: CameraUiState, actions: CameraActions) {
-    val view = state.ultrawideView ?: return
-    val ultrawide = state.mode?.isUltrawide == true
-    Row(Modifier.background(Scrim, RoundedCornerShape(24.dp))) {
-        LensButton("${(view * 10).roundToInt() / 10f}×", "Ultrawide lens", ultrawide, state.isRecording) { actions.ultrawide(true) }
-        LensButton("1×", "Main lens", !ultrawide, state.isRecording) { actions.ultrawide(false) }
-    }
-}
-
-@Composable
-private fun LensButton(text: String, description: String, selected: Boolean, locked: Boolean, onClick: () -> Unit) = Box(
-    Modifier
-        .size(52.dp, 48.dp)
-        .clip(CircleShape)
-        .selectable(selected, enabled = !selected, role = Role.RadioButton, onClick = onClick)
-        .semantics { contentDescription = description },
-    contentAlignment = Alignment.Center,
-) {
-    val color = if (selected) Warning else if (locked) Color.White.copy(alpha = 0.4f) else Color.White
-    Text(text, color = color, fontSize = 14.sp)
-}
 
 /** Tap or hold − and +, or swipe sideways on the text between them. */
 @Composable

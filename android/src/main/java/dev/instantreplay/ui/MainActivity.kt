@@ -48,7 +48,7 @@ class MainActivity : ComponentActivity() {
             record = ::recordOrStop,
             pause = model::togglePause,
             mode = model::changeMode,
-            ultrawide = model::useLens,
+            zoom = model::setZoom,
             clearLensNotice = model::clearLensNotice,
             recheck = model::recheckModes,
             retry = model::openIfPossible,

@@ -25,14 +25,16 @@ data class CameraUiState(
     val sensorRotation: Int = 90,
     /** Result of the last action, such as a saved file. */
     val message: String? = null,
-    /** Size of the ultrawide picture compared with the main lens, such as 0.5. Null if this phone has none. */
-    val ultrawideView: Float? = null,
+    /** See [dev.instantreplay.camera.ZoomMarks]. Empty if this phone has no ultrawide lens. */
+    val zoomMarks: List<Float> = emptyList(),
     /** What the user picked in the menu. The ultrawide lens can replace it with a slower or smaller [mode]. */
     val chosen: CameraMode? = mode,
     /** Modes that the ultrawide lens does not have. */
     val mainLensOnly: List<CameraMode> = emptyList(),
     /** Shown for a few seconds. */
     val notice: String? = null,
+    /** One of [zoomMarks], or 1. */
+    val zoom: Float = 1f,
 ) {
     enum class Status { STARTING, CHECKING, READY, RECORDING, PAUSED, ERROR }
 

@@ -24,6 +24,13 @@ data class CameraMode(
     val label: String
         get() = "${width}x$height @ $fps fps (${if (isUltrawide) "ultrawide, " else ""}${if (highSpeed) "high-speed" else "normal"} session)"
 
+    /** The zoom to ask this camera for, so that the picture shows [view]. */
+    fun cameraZoom(view: Float): Float = zoomRatio * (view / this.view)
+
+    /** True if the camera can go from one mode to the other by zooming, without a restart. */
+    fun sharesSession(other: CameraMode): Boolean =
+        physicalId == null && copy(view = other.view, zoomRatio = other.zoomRatio) == other
+
     /** The same camera setup, saved at a lower rate. Null if frames could not be dropped evenly. */
     fun savedAt(lowerFps: Int): CameraMode? =
         if (lowerFps < cameraFps && cameraFps % lowerFps == 0) copy(fps = lowerFps) else null

@@ -49,6 +49,15 @@ class CameraModeFinder(private val manager: CameraManager) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) 1f
         else info[CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE]?.lower ?: 1f
 
+    /** True if the ultrawide picture can be cropped until it shows as much as the main lens. */
+    fun canCrop(ultrawide: CameraMode): Boolean {
+        if (ultrawide.physicalId != null) return false // Android does not promise this for a lens inside another camera
+        val info = manager.getCameraCharacteristics(ultrawide.cameraId)
+        val max = (if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) null else info[CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE]?.upper)
+            ?: info[CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM] ?: 1f
+        return max >= ultrawide.cameraZoom(1f)
+    }
+
     /** Widescreen modes worth testing, largest and fastest first. */
     fun candidates(lens: Lens): List<CameraMode> {
         val cameraId = lens.cameraId

@@ -67,8 +67,11 @@ class CameraEngine(
 
     private var running: Running? = null // worker thread only
 
-    /** Not remembered between launches, because the ultrawide lens is often slower. */
-    @Volatile private var useUltrawide = false
+    /** See [ZoomMarks]. Not remembered between launches, because the ultrawide lens is often slower. */
+    @Volatile private var zoom = 1f
+
+    /** True if both lenses belong to one running camera, so the lens can change at any time. */
+    @Volatile private var lensChangesLive = false
 
     /** Only after a tap, not each time the app comes back. */
     @Volatile private var announceChange = false
@@ -107,18 +110,26 @@ class CameraEngine(
         if (now.isRecording) return
         store.chosen = mode
         // The menu was tapped last, so it wins over the lens.
-        if (mode in now.mainLensOnly) useUltrawide = false
+        if (mode in now.mainLensOnly) zoom = 1f
         open()
     }
 
-    fun useLens(ultrawide: Boolean) {
-        if (_state.value.isRecording) {
+    /** [wanted] is one of the zoom marks. Below 1, the ultrawide lens is used. */
+    fun setZoom(wanted: Float) {
+        val restart = (wanted < 1f) != (zoom < 1f) && !lensChangesLive
+        if (restart && _state.value.isRecording) {
             _state.update { it.copy(notice = "Stop recording to change the lens.") }
             return
         }
-        useUltrawide = ultrawide
-        announceChange = ultrawide
-        open()
+        zoom = wanted
+        _state.update { it.copy(zoom = wanted) }
+        if (restart) {
+            announceChange = wanted < 1f
+            open()
+        } else {
+            // If the camera is just starting, this waits for it. A failing camera reports that itself.
+            worker.submit { runCatching { running?.camera?.setView(zoom) } }
+        }
     }
 
     fun clearNotice() = _state.update { it.copy(notice = null) }
@@ -253,10 +264,14 @@ class CameraEngine(
         val chosen = store.chosen?.takeIf { it in main.menu } ?: mainDefault
         val mainLensOnly = if (ultrawide.default == null) emptyList()
             else main.menu.filter { mode -> ultrawide.menu.none { LensRule.isSame(it, mode) } }
+        val wide = LensRule.ultrawideFor(chosen, ultrawide.menu)
+        val marks = ZoomMarks.from(wide?.view, canCrop = wide != null && CameraModeFinder(manager).canCrop(wide))
+        if (zoom !in marks) zoom = ZoomMarks.nearest(marks, zoom)
+        lensChangesLive = wide != null && wide.sharesSession(chosen)
         _state.update {
-            it.copy(ultrawideView = ultrawide.default?.view, chosen = chosen, modes = main.menu, mainLensOnly = mainLensOnly)
+            it.copy(zoomMarks = marks, zoom = zoom, chosen = chosen, modes = main.menu, mainLensOnly = mainLensOnly)
         }
-        val used = (if (useUltrawide) LensRule.ultrawideFor(chosen, ultrawide.menu) else null) ?: chosen
+        val used = if (zoom < 1f && wide != null) wide else chosen
         startPreview(used)
         if (announceChange) _state.update { it.copy(notice = LensRule.notice(chosen, used)) }
         announceChange = false
@@ -312,7 +327,7 @@ class CameraEngine(
             val size = CameraController.previewSize(mode)
             val surface = preview.surfaceOfSize(size.width, size.height)
             camera = CameraController(manager, mode, ::failLater)
-            camera.startCapture(listOf(surface, encoder.inputSurface))
+            camera.startCapture(listOf(surface, encoder.inputSurface), view = zoom)
         } catch (e: Exception) {
             camera?.close()
             encoder.close()

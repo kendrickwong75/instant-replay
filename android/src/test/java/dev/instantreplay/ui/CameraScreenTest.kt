@@ -51,7 +51,7 @@ class CameraScreenTest {
                 openReplay = { taps += "open" }, closeReplay = { taps += "close" }, step = { taps += "step $it" },
                 deleteLast = { taps += "delete" }, play = { taps += "play" }, speed = { taps += "speed" },
                 seek = { taps += "seek $it" }, saveFrame = { taps += "photo" }, saveReplay = { taps += "video" }, moveControls = { taps += it.name },
-                toggleDetails = { taps += "details" }, ultrawide = { taps += "ultrawide $it" },
+                toggleDetails = { taps += "details" },
             ),
         )
     }
@@ -323,43 +323,70 @@ class CameraScreenTest {
         assertTrue(taps.none { it.contains("LEFT") })
     }
 
-    private fun checkLensButtons() {
+    private fun checkZoomScale(corner: Corner) {
         val wide = mode.copy(cameraId = "2", fps = 30, highSpeed = false, view = 0.47f)
-        var state by mutableStateOf(CameraUiState(Status.READY, mode, listOf(mode), lastClip = clip, replayUs = 1, ultrawideView = 0.47f))
-        screen.setContent {
-            CameraScreen(state, replay, 5, {}, {}, CameraActions(ultrawide = { taps += "ultrawide $it" }, mode = { taps += "mode ${it.fps}" }, clearLensNotice = { state = state.copy(notice = null) }), liveIsWide = true)
+        val marks = listOf(0.47f, 0.6f, 0.7f, 0.8f, 0.9f, 1f)
+        var state by mutableStateOf(CameraUiState(Status.READY, mode, listOf(mode), lastClip = clip, replayUs = 1, zoomMarks = marks))
+        val zooms = mutableListOf<Float>()
+        val actions = CameraActions(
+            // Like the engine, which restarts the camera for another lens.
+            zoom = { zooms += it; state = state.copy(zoom = it, status = Status.STARTING) },
+            mode = { taps += "mode ${it.fps}" }, clearLensNotice = { state = state.copy(notice = null) })
+        screen.setContent { CameraScreen(state, replay, 5, {}, {}, actions, liveIsWide = true, firstCorner = corner) }
+        fun swipe(dp: Int) {
+            screen.onNodeWithContentDescription("Camera zoom").performTouchInput {
+                down(center)
+                repeat(20) { moveBy(Offset(dp.dp.toPx() / 20, 0f)) }
+                up()
+            }
+            screen.waitForIdle()
         }
+        fun bounds(text: String) = screen.onNodeWithText(text, substring = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+
+        screen.onNodeWithText("1×").assertIsDisplayed()
+        tap("Camera zoom")
+        assertEquals("a tap shows everything", listOf(0.47f), zooms)
         screen.onNodeWithText("0.5×").assertIsDisplayed()
-        tap("Main lens") // already in use
-        tap("Ultrawide lens")
-        assertEquals(listOf("ultrawide true"), taps)
-        state = state.copy(mode = wide, mainLensOnly = listOf(mode), notice = "Ultrawide has no 1080p · 120 fps.\nUsing 1080p · 30 fps.")
-        val label = screen.onNodeWithText("1080p · 30 fps  ▾").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        val notice = screen.onNodeWithText("Ultrawide has no", substring = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        assertTrue("$notice covers $label", !notice.overlaps(label))
+        tap("Camera zoom")
+        assertEquals(1f, zooms.last())
+        zooms.clear()
+        swipe(-44) // the first part only tells a swipe from a tap
+        assertEquals("one mark after the other, also while the camera restarts", listOf(0.9f, 0.8f, 0.7f), zooms)
+        swipe(-200)
+        assertEquals(0.47f, zooms.last())
+        swipe(60)
+        assertEquals("there must be enough room up to the edge", 1f, zooms.last())
+
+        state = state.copy(
+            status = Status.READY, zoom = 0.47f, mode = wide, mainLensOnly = listOf(mode),
+            notice = "Ultrawide has no 1080p · 120 fps.\nUsing 1080p · 30 fps.")
+        val shown = listOf(bounds("1080p · 30 fps  ▾"), bounds("Ultrawide has no")) +
+            listOf("Camera zoom", "Shorter replay", "Longer replay", "Start recording").map {
+                screen.onNodeWithContentDescription(it).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            }
+        for (a in shown) for (b in shown) if (a !== b) assertTrue("$a covers $b", !a.overlaps(b))
         screen.onNodeWithText("1080p · 30 fps  ▾").performClick()
         screen.onNodeWithText("1080p · 120 fps  (1× only)  ✓").performClick()
         assertEquals("picking the replaced mode again must work", "mode 120", taps.last())
         screen.mainClock.advanceTimeBy(4_500)
         screen.onNodeWithText("Ultrawide has no", substring = true).assertDoesNotExist()
-        tap("Main lens")
-        assertEquals("ultrawide false", taps.last())
-        val bounds = listOf("Ultrawide lens", "Main lens", "Shorter replay", "Longer replay", "Start recording").map {
-            screen.onNodeWithContentDescription(it).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        }
-        for (a in bounds) for (b in bounds) if (a !== b) assertTrue("$a covers $b", !a.overlaps(b))
+
         state = state.copy(status = Status.RECORDING)
-        tap("Main lens") // the engine answers with a message
-        assertEquals(4, taps.size)
-        state = state.copy(status = Status.READY, ultrawideView = null)
-        screen.onNodeWithContentDescription("Main lens").assertDoesNotExist()
+        val before = zooms.size
+        tap("Camera zoom") // the engine answers with a message
+        assertEquals(before + 1, zooms.size)
+        state = state.copy(status = Status.READY, zoomMarks = emptyList())
+        screen.onNodeWithContentDescription("Camera zoom").assertDoesNotExist()
     }
 
     @Config(qualifiers = "w360dp-h760dp-port")
-    @Test fun `lens buttons on an upright S10e`() = checkLensButtons()
+    @Test fun `zoom scale on an upright S10e`() = checkZoomScale(Corner.BOTTOM_RIGHT)
 
     @Config(qualifiers = "w760dp-h360dp-land")
-    @Test fun `lens buttons on a sideways S10e`() = checkLensButtons()
+    @Test fun `zoom scale on a sideways S10e`() = checkZoomScale(Corner.BOTTOM_RIGHT)
+
+    @Config(qualifiers = "w760dp-h360dp-land")
+    @Test fun `zoom scale next to a menu at the bottom`() = checkZoomScale(Corner.TOP_RIGHT)
 
     @Test fun `no delete button without a clip`() {
         show(CameraUiState(Status.READY, mode, listOf(mode)))

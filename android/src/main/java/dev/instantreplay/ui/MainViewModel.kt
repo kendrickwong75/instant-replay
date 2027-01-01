@@ -56,7 +56,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun changeMode(mode: CameraMode) = engine.changeMode(mode)
-    fun useLens(ultrawide: Boolean) = engine.useLens(ultrawide)
+    fun setZoom(zoom: Float) = engine.setZoom(zoom)
     fun clearLensNotice() = engine.clearNotice()
     fun recheckModes() = engine.recheckModes()
     fun deleteLastClip() = engine.deleteLastClip()
