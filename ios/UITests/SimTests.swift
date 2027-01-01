@@ -103,7 +103,7 @@ final class SimTests: XCTestCase {
         let scale = app.descendants(matching: .any)["Camera zoom"].firstMatch
         func slide(_ marks: Double) {
             let c = scale.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            c.press(forDuration: 0.05, thenDragTo: c.withOffset(CGVector(dx: marks * 14 + (marks < 0 ? -7 : 7), dy: 0)))
+            c.press(forDuration: 0.05, thenDragTo: c.withOffset(CGVector(dx: marks * 8 + (marks < 0 ? -4 : 4), dy: 0)))
         }
         func label(_ text: String) -> Bool { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", text)).firstMatch.waitForExistence(timeout: 8) }
         func zoom() -> String { scale.value as? String ?? "" }
@@ -139,6 +139,7 @@ final class SimTests: XCTestCase {
         live.pinch(withScale: 2, velocity: 2); sleep(1); check(zoom() != "1×" && b("Stop recording").exists, "zooms in while recording: \(zoom())")
         b("Stop recording").tap(); check(b("Delete last").waitForExistence(timeout: 15), "saved")
         pick("1080p · 120 fps", "1080p · 60 fps"); check(label("1080p · 60 fps"), "60 fps chosen")
+        scale.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); sleep(1); check(zoom() == "1×", "a tap leads back to 1")
         b("Start recording").tap(); sleep(2)
         scale.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); sleep(2)
         check(zoom() == "0.5×" && b("Stop recording").exists, "60 fps changes the lens while recording: \(zoom())")

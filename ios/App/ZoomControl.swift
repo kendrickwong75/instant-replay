@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// The zoom from ultrawide to the main lens, as a scale with a mark for each 0.1×.
-/// Swipe on it to zoom. Tap it to go to 1×, or from there to the ultrawide lens.
+/// Swipe on it to zoom. The steps are shorter than the marks, because the edge of the screen is close.
+/// Tap it to go to 1×, or from there to the ultrawide lens.
 struct ZoomScale: View {
     private static let markDistance = 14.0
 
@@ -39,8 +40,7 @@ struct ZoomScale: View {
                     .onChanged { drag in
                         // Zoomed in further than the scale goes, the first step leads back to 1×.
                         var current = stepper ?? DragStepper(
-                            position: model.zoom > 1 ? 11 : mark, in: scale.lowerBound...(model.zoom > 1 ? 11 : 10),
-                            pointsPerStep: Self.markDistance)
+                            position: model.zoom > 1 ? 11 : mark, in: scale.lowerBound...(model.zoom > 1 ? 11 : 10))
                         if let next = current.drag(to: drag.translation.width), next <= 10 {
                             model.setZoom(model.plan.zoom(atMark: next))
                         }
