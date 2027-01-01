@@ -8,6 +8,7 @@ struct ZoomScale: View {
 
     @ObservedObject var model: AppModel
     @State private var stepper: DragStepper?
+    @State private var isSwipe = false
 
     var body: some View {
         let scale = model.plan.scale
@@ -34,10 +35,15 @@ struct ZoomScale: View {
             .frame(minWidth: 64, minHeight: 52)
             .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
             .contentShape(Rectangle())
-            .onTapGesture { model.setZoom(model.zoom == 1 ? model.plan.zoom(atMark: scale.lowerBound) : 1) }
             .gesture(
-                DragGesture(minimumDistance: 6)
+                // One gesture for both, because iOS also accepts short swipes as taps.
+                DragGesture(minimumDistance: 0)
                     .onChanged { drag in
+                        if drag.translation == .zero { // a new touch, even if the last one was interrupted
+                            stepper = nil
+                            isSwipe = false
+                        }
+                        if hypot(drag.translation.width, drag.translation.height) >= DragStepper.pointsPerStep { isSwipe = true }
                         // Zoomed in further than the scale goes, the first step leads back to 1×.
                         var current = stepper ?? DragStepper(
                             position: model.zoom > 1 ? 11 : mark, in: scale.lowerBound...(model.zoom > 1 ? 11 : 10))
@@ -46,17 +52,26 @@ struct ZoomScale: View {
                         }
                         stepper = current
                     }
-                    .onEnded { _ in stepper = nil })
+                    .onEnded { _ in
+                        if !isSwipe { jump() }
+                        stepper = nil
+                        isSwipe = false
+                    })
             .sensoryFeedback(.selection, trigger: mark)
             .accessibilityElement()
             .accessibilityLabel("Camera zoom")
             .accessibilityValue(LensPlan.label(model.zoom))
             .accessibilityAddTraits(.isButton)
+            .accessibilityAction { jump() }
             .accessibilityAdjustableAction { direction in
                 let next = mark + (direction == .increment ? 1 : -1)
                 if scale.contains(next) { model.setZoom(model.plan.zoom(atMark: next)) }
             }
         }
+    }
+
+    private func jump() {
+        model.setZoom(model.zoom == 1 ? model.plan.zoom(atMark: model.plan.scale.lowerBound) : 1)
     }
 }
 
