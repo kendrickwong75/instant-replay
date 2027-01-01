@@ -4,7 +4,7 @@ package dev.instantreplay.camera
  * Applies the product rules to the modes that passed a real recording test:
  *  - default is 1080p at its fastest working rate
  *  - larger sizes are offered only at 60 fps or faster
- *  - 60 fps is also offered for sizes that can go faster
+ *  - 120 and 60 fps are also offered for sizes that can go faster
  *  - sizes below 1080p are never offered
  */
 object CameraModeSelector {
@@ -12,6 +12,9 @@ object CameraModeSelector {
     private const val DEFAULT_HEIGHT = 1080
     const val DEFAULT_PIXELS = DEFAULT_WIDTH * DEFAULT_HEIGHT
     const val STANDARD_FPS = 60
+
+    /** Also offered if a size can go faster. Lower rates make smaller files and brighter pictures. */
+    val LOWER_RATES = listOf(120, STANDARD_FPS)
 
     /** If both session types reach the same rate, prefer normal: it has fewer restrictions. */
     val FASTEST_FIRST: Comparator<CameraMode> =
@@ -43,10 +46,9 @@ object CameraModeSelector {
             .minWithOrNull(FASTEST_FIRST)
 
         val menu = (listOfNotNull(default) + higher).flatMap { fastest ->
-            val standard = working.firstOrNull {
-                it.width == fastest.width && it.height == fastest.height && it.fps == STANDARD_FPS
+            listOf(fastest) + LOWER_RATES.filter { it < fastest.fps }.mapNotNull { rate ->
+                working.firstOrNull { it.width == fastest.width && it.height == fastest.height && it.fps == rate }
             }
-            listOfNotNull(fastest, standard).distinct()
         }
 
         return Selection(default, higher, menu, fasterBelow)

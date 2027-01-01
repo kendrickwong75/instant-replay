@@ -15,24 +15,19 @@ class ModeStore(context: Context) {
     fun saveWorking(modes: List<CameraMode>) =
         prefs.edit().putString(KEY_BUILD, VALID_FOR).putString(KEY_WORKING, encode(modes)).apply()
 
-    /** The user's choice is remembered for each lens. */
-    fun chosen(ultrawide: Boolean): CameraMode? =
-        prefs.getString(key(ultrawide), null)?.let(::decode)?.firstOrNull()
-
-    fun choose(mode: CameraMode) =
-        prefs.edit().putString(key(mode.isUltrawide), encode(listOf(mode))).apply()
-
-    private fun key(ultrawide: Boolean) = if (ultrawide) KEY_CHOSEN_ULTRAWIDE else KEY_CHOSEN
+    /** What the user picked in the menu. Never the mode that replaces it on the ultrawide lens. */
+    var chosen: CameraMode?
+        get() = prefs.getString(KEY_CHOSEN, null)?.let(::decode)?.firstOrNull()
+        set(value) = prefs.edit().putString(KEY_CHOSEN, value?.let { encode(listOf(it)) }).apply()
 
     fun clear() = prefs.edit().clear().apply()
 
     companion object {
         /** Raise the number when the camera check itself changes, so every phone is checked again. */
-        private val VALID_FOR = "3 ${Build.FINGERPRINT}"
+        private val VALID_FOR = "4 ${Build.FINGERPRINT}"
         private const val KEY_BUILD = "build"
         private const val KEY_WORKING = "working"
         private const val KEY_CHOSEN = "chosen"
-        private const val KEY_CHOSEN_ULTRAWIDE = "chosen_ultrawide"
 
         fun encode(modes: List<CameraMode>): String =
             modes.joinToString(";") {

@@ -69,6 +69,9 @@ class CameraEngine(
 
     /** Not remembered between launches, because the ultrawide lens is often slower. */
     @Volatile private var useUltrawide = false
+
+    /** Only after a tap, not each time the app comes back. */
+    @Volatile private var announceChange = false
     private val recording = AtomicReference<Recording?>()
 
     private val _state = MutableStateFlow(CameraUiState())
@@ -100,16 +103,25 @@ class CameraEngine(
     }
 
     fun changeMode(mode: CameraMode) {
-        if (_state.value.isRecording) return
-        store.choose(mode)
+        val now = _state.value
+        if (now.isRecording) return
+        store.chosen = mode
+        // The menu was tapped last, so it wins over the lens.
+        if (mode in now.mainLensOnly) useUltrawide = false
         open()
     }
 
     fun useLens(ultrawide: Boolean) {
-        if (_state.value.isRecording) return
+        if (_state.value.isRecording) {
+            _state.update { it.copy(notice = "Stop recording to change the lens.") }
+            return
+        }
         useUltrawide = ultrawide
+        announceChange = ultrawide
         open()
     }
+
+    fun clearNotice() = _state.update { it.copy(notice = null) }
 
     fun recheckModes() {
         if (_state.value.isRecording) return
@@ -229,7 +241,7 @@ class CameraEngine(
     private fun openNow() {
         closeNow()
         // Keep "Saved" messages: the app may have been in the background when the save finished.
-        _state.update { it.copy(status = Status.STARTING, message = if (it.status == Status.ERROR) null else it.message) }
+        _state.update { it.copy(status = Status.STARTING, message = if (it.status == Status.ERROR) null else it.message, notice = null) }
         if (recoveryDone.compareAndSet(false, true)) recoverInterrupted()
         _state.update { it.copy(lastClip = clips.lastSaved()) } // it may have been deleted in the gallery
         val (wideModes, mainModes) = (store.loadWorking() ?: findWorkingModes()).partition { it.isUltrawide }
@@ -238,10 +250,16 @@ class CameraEngine(
             "No 1080p mode passed the camera check. Close other camera apps and try again."
         }
         val ultrawide = CameraModeSelector.select(wideModes)
-        _state.update { it.copy(ultrawideView = ultrawide.default?.view) }
-        val selection = if (useUltrawide && ultrawide.default != null) ultrawide else main
-        val chosen = store.chosen(ultrawide = selection === ultrawide)
-        startPreview(chosen?.takeIf { it in selection.menu } ?: selection.default ?: mainDefault, selection.menu)
+        val chosen = store.chosen?.takeIf { it in main.menu } ?: mainDefault
+        val mainLensOnly = if (ultrawide.default == null) emptyList()
+            else main.menu.filter { mode -> ultrawide.menu.none { LensRule.isSame(it, mode) } }
+        _state.update {
+            it.copy(ultrawideView = ultrawide.default?.view, chosen = chosen, modes = main.menu, mainLensOnly = mainLensOnly)
+        }
+        val used = (if (useUltrawide) LensRule.ultrawideFor(chosen, ultrawide.menu) else null) ?: chosen
+        startPreview(used)
+        if (announceChange) _state.update { it.copy(notice = LensRule.notice(chosen, used)) }
+        announceChange = false
     }
 
     private fun recoverInterrupted() {
@@ -273,7 +291,7 @@ class CameraEngine(
         return working
     }
 
-    private fun startPreview(mode: CameraMode, modes: List<CameraMode>) {
+    private fun startPreview(mode: CameraMode) {
         val meter = FpsMeter()
         var clockChecked = false
         val encoder = VideoEncoder(VideoEncoder.formatFor(mode), object : VideoEncoder.Listener {
@@ -302,7 +320,7 @@ class CameraEngine(
         }
         running = Running(mode, encoder, camera, meter)
         fpsMeter = meter
-        _state.update { it.copy(status = Status.READY, mode = mode, modes = modes, sensorRotation = sensorRotation(mode)) }
+        _state.update { it.copy(status = Status.READY, mode = mode, sensorRotation = sensorRotation(mode)) }
     }
 
     /** Runs on the encoder thread for every frame. */

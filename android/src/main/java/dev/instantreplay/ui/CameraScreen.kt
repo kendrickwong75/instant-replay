@@ -87,6 +87,7 @@ class CameraActions(
     val pause: () -> Unit = {},
     val mode: (CameraMode) -> Unit = {},
     val ultrawide: (Boolean) -> Unit = {},
+    val clearLensNotice: () -> Unit = {},
     val recheck: () -> Unit = {},
     val retry: () -> Unit = {},
     val diagnostics: () -> Unit = {},
@@ -195,6 +196,15 @@ fun CameraScreen(
                 }
             }
             replay.notice?.let { Notice(it, actions.clearNotice, Modifier.align(Alignment.TopCenter)) }
+            if (!replay.open) state.notice?.let {
+                // Keeps clear of the menu, whose text just changed, and of the controls.
+                val place = when {
+                    !sideways -> Modifier.align(Alignment.TopCenter).padding(top = 72.dp)
+                    corner.isTop -> Modifier.align(Alignment.Center)
+                    else -> Modifier.align(Alignment.TopCenter)
+                }
+                Notice(it, actions.clearLensNotice, place.widthIn(max = 320.dp))
+            }
             when (state.status) {
                 Status.STARTING, Status.CHECKING ->
                     if (!replay.open) Progress(state, Modifier.align(Alignment.Center))
@@ -262,7 +272,7 @@ private fun ModeMenu(state: CameraUiState, actions: CameraActions, showDetails: 
                 .padding(horizontal = 12.dp, vertical = 6.dp),
             horizontalAlignment = Alignment.End,
         ) {
-            Text("${mode.sizeLabel} · ${mode.fps} fps" + if (enabled) "  ▾" else "", color = Color.White)
+            Text(mode.shortLabel + if (enabled) "  ▾" else "", color = if (state.isReplaced) Warning else Color.White)
             val fps = state.measuredFps.roundToInt()
             if (state.fpsIsLow) Text("Only $fps fps", color = Warning, fontSize = 12.sp)
             else if (showDetails) Text("measured $fps", color = Color.LightGray, fontSize = 12.sp)
@@ -270,8 +280,12 @@ private fun ModeMenu(state: CameraUiState, actions: CameraActions, showDetails: 
         DropdownMenu(open && enabled, onDismissRequest = { open = false }) {
             state.modes.forEach {
                 DropdownMenuItem(
-                    text = { Text("${it.sizeLabel} · ${it.fps} fps" + if (it == mode) "  ✓" else "") },
-                    onClick = { open = false; if (it != mode) actions.mode(it) },
+                    text = {
+                        Text(it.shortLabel + (if (it in state.mainLensOnly) "  (1× only)" else "") +
+                            if (it == state.chosen) "  ✓" else "")
+                    },
+                    // Picking the replaced mode again means: use the lens that has it.
+                    onClick = { open = false; if (it != state.chosen || state.isReplaced) actions.mode(it) },
                 )
             }
             HorizontalDivider()
@@ -326,27 +340,29 @@ internal fun Message(text: String, modifier: Modifier) = Text(
     modifier = modifier.background(Scrim, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
 )
 
-/** Hidden while recording, because changing the lens restarts the camera. */
+/** While recording, the other lens is only dimmed: a tap explains why it cannot be used. */
 @Composable
 internal fun LensButtons(state: CameraUiState, actions: CameraActions) {
     val view = state.ultrawideView ?: return
-    if (state.isRecording) return
     val ultrawide = state.mode?.isUltrawide == true
     Row(Modifier.background(Scrim, RoundedCornerShape(24.dp))) {
-        LensButton("${(view * 10).roundToInt() / 10f}×", "Ultrawide lens", ultrawide) { actions.ultrawide(true) }
-        LensButton("1×", "Main lens", !ultrawide) { actions.ultrawide(false) }
+        LensButton("${(view * 10).roundToInt() / 10f}×", "Ultrawide lens", ultrawide, state.isRecording) { actions.ultrawide(true) }
+        LensButton("1×", "Main lens", !ultrawide, state.isRecording) { actions.ultrawide(false) }
     }
 }
 
 @Composable
-private fun LensButton(text: String, description: String, selected: Boolean, onClick: () -> Unit) = Box(
+private fun LensButton(text: String, description: String, selected: Boolean, locked: Boolean, onClick: () -> Unit) = Box(
     Modifier
         .size(52.dp, 48.dp)
         .clip(CircleShape)
         .selectable(selected, enabled = !selected, role = Role.RadioButton, onClick = onClick)
         .semantics { contentDescription = description },
     contentAlignment = Alignment.Center,
-) { Text(text, color = if (selected) Warning else Color.White, fontSize = 14.sp) }
+) {
+    val color = if (selected) Warning else if (locked) Color.White.copy(alpha = 0.4f) else Color.White
+    Text(text, color = color, fontSize = 14.sp)
+}
 
 /** Tap or hold − and +, or swipe sideways on the text between them. */
 @Composable

@@ -327,14 +327,21 @@ class CameraScreenTest {
         val wide = mode.copy(cameraId = "2", fps = 30, highSpeed = false, view = 0.47f)
         var state by mutableStateOf(CameraUiState(Status.READY, mode, listOf(mode), lastClip = clip, replayUs = 1, ultrawideView = 0.47f))
         screen.setContent {
-            CameraScreen(state, replay, 5, {}, {}, CameraActions(ultrawide = { taps += "ultrawide $it" }), liveIsWide = true)
+            CameraScreen(state, replay, 5, {}, {}, CameraActions(ultrawide = { taps += "ultrawide $it" }, mode = { taps += "mode ${it.fps}" }, clearLensNotice = { state = state.copy(notice = null) }), liveIsWide = true)
         }
         screen.onNodeWithText("0.5×").assertIsDisplayed()
         tap("Main lens") // already in use
         tap("Ultrawide lens")
         assertEquals(listOf("ultrawide true"), taps)
-        state = state.copy(mode = wide, modes = listOf(wide))
-        screen.onNodeWithText("1080p · 30 fps", substring = true).assertIsDisplayed()
+        state = state.copy(mode = wide, mainLensOnly = listOf(mode), notice = "Ultrawide has no 1080p · 120 fps.\nUsing 1080p · 30 fps.")
+        val label = screen.onNodeWithText("1080p · 30 fps  ▾").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val notice = screen.onNodeWithText("Ultrawide has no", substring = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("$notice covers $label", !notice.overlaps(label))
+        screen.onNodeWithText("1080p · 30 fps  ▾").performClick()
+        screen.onNodeWithText("1080p · 120 fps  (1× only)  ✓").performClick()
+        assertEquals("picking the replaced mode again must work", "mode 120", taps.last())
+        screen.mainClock.advanceTimeBy(4_500)
+        screen.onNodeWithText("Ultrawide has no", substring = true).assertDoesNotExist()
         tap("Main lens")
         assertEquals("ultrawide false", taps.last())
         val bounds = listOf("Ultrawide lens", "Main lens", "Shorter replay", "Longer replay", "Start recording").map {
@@ -342,7 +349,8 @@ class CameraScreenTest {
         }
         for (a in bounds) for (b in bounds) if (a !== b) assertTrue("$a covers $b", !a.overlaps(b))
         state = state.copy(status = Status.RECORDING)
-        screen.onNodeWithContentDescription("Main lens").assertDoesNotExist()
+        tap("Main lens") // the engine answers with a message
+        assertEquals(4, taps.size)
         state = state.copy(status = Status.READY, ultrawideView = null)
         screen.onNodeWithContentDescription("Main lens").assertDoesNotExist()
     }

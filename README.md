@@ -6,7 +6,7 @@ Records video while you review the last few seconds frame by frame. For Android 
 
 *Click the picture for the full video with sound (46 seconds). The app screens are real with simulated taps and swipes.*
 
-**[Download the Android app (0.9.0)](download/instant-replay-0.9.0.apk)** for Android 10 or newer. Open the
+**[Download the Android app (0.9.1)](download/instant-replay-0.9.1.apk)** for Android 10 or newer. Open the
 file on the phone and allow installing from this source when Android asks.
 
 **[Download the iPhone app](download/instant-replay.ipa)** for iOS 17 or newer. It needs a computer to install, see [below](#install-on-an-iphone-with-sideloadly).
@@ -21,9 +21,9 @@ file on the phone and allow installing from this source when Android asks.
 **Recording**
 - **Move the controls:** with the phone sideways, drag the record button to any corner. It snaps into place, and the app remembers it.
 - **Pause and resume:** tap the pause button while recording. You still get one continuous video.
-- **Change the quality:** tap the label at the top, such as "1080p · 120 fps", before you record. You can choose 60 fps there.
-- **See more of the scene:** tap **0.5×** for the ultrawide lens and **1×** for the main lens. On many phones the ultrawide lens is slower, so check the frame rate at the top. On Android, choose the lens before you record.
-- **Zoom the camera (iPhone):** pinch the live picture, from ultrawide up to 8×. At 60 fps you can usually change lenses while recording. In faster modes, choose the lens first.
+- **Change the quality:** tap the label at the top, such as "1080p · 120 fps", before you record. Lower rates, such as 60 fps, make smaller files and brighter pictures. "1× only" means the ultrawide lens does not have that mode.
+- **See more of the scene:** use the ultrawide lens. On Android, tap **0.5×** or **1×**. On iPhone, swipe on the zoom scale below the quality label, from 0.5× to 1× in steps of 0.1, or tap it to jump between the two. If the ultrawide lens does not have your mode, the app uses the closest one, tells you, and shows it in orange. Going back to 1× brings your mode back. On Android, choose the lens before you record.
+- **Zoom the camera (iPhone):** pinch the live picture, from ultrawide up to 8×. At 60 fps you can usually change lenses while recording. In faster modes, choose the lens first. If pinching stops at 1×, the ultrawide lens does not have your mode: use the zoom scale to get the closest one.
 - **Remove a bad take:** tap **Delete last** after you stop recording. You are asked to confirm first.
 
 **Replay length**

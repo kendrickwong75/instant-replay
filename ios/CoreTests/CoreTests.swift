@@ -14,6 +14,7 @@ final class CameraModeTests: XCTestCase {
         ]
         XCTAssertEqual(CameraMode.menu(from: formats), [
             CameraMode(width: 1920, height: 1080, fps: 240, formatIndex: 4),
+            CameraMode(width: 1920, height: 1080, fps: 120, formatIndex: 3),
             CameraMode(width: 1920, height: 1080, fps: 60, formatIndex: 2),
             CameraMode(width: 3840, height: 2160, fps: 60, formatIndex: 7),
         ])
@@ -26,8 +27,8 @@ final class CameraModeTests: XCTestCase {
 
     func test4KAbove60AlsoOffers60() {
         let menu = CameraMode.menu(from: [format(1920, 1080, 240), format(3840, 2160, 60), format(3840, 2160, 120)])
-        XCTAssertEqual(menu.map(\.label), ["1080p · 240 fps", "1080p · 60 fps", "4K · 120 fps", "4K · 60 fps"])
-        XCTAssertEqual(menu.map(\.formatIndex), [0, 0, 2, 1])
+        XCTAssertEqual(menu.map(\.label), ["1080p · 240 fps", "1080p · 120 fps", "1080p · 60 fps", "4K · 120 fps", "4K · 60 fps"])
+        XCTAssertEqual(menu.map(\.formatIndex), [0, 0, 0, 2, 1])
     }
 
     func testSlowCameraStillWorks() {
@@ -65,6 +66,27 @@ final class LensTests: XCTestCase {
         XCTAssertEqual(plan.source(for: fast, zoom: 1, current: .ultraWide).mode.fps, 240)
     }
 
+    /// The ultrawide lens of this phone has 4K, but not at 120 fps.
+    func testIPhone17ProMax() {
+        let phone = LensPlan(
+            main: [format(1080, 60), format(1080, 240), format(2160, 60), format(2160, 120)],
+            ultraWide: [format(1080, 60), format(1080, 240), format(2160, 60)], both: [format(1080, 60), format(2160, 60)])
+        XCTAssertEqual(phone.menu.filter(phone.isMainLensOnly).map(\.label), ["4K · 120 fps"])
+        let chosen = phone.menu.first { $0.label == "4K · 120 fps" }!
+        let used = phone.source(for: chosen, zoom: 0.5, current: .main).mode
+        XCTAssertEqual(LensPlan.notice(chosen: chosen, used: used), "Ultrawide has no 4K · 120 fps.\nUsing 1080p · 120 fps.")
+        XCTAssertEqual(phone.source(for: chosen, zoom: 1, current: .ultraWide).mode, chosen)
+        let same = phone.source(for: phone.menu[0], zoom: 0.5, current: .main)
+        XCTAssertEqual(same.lens, .ultraWide)
+        XCTAssertNil(LensPlan.notice(chosen: phone.menu[0], used: same.mode))
+    }
+
+    func testModesAreNotMarkedWithoutAnUltraWideLens() {
+        let old = LensPlan(main: [format(1080, 240)])
+        XCTAssertFalse(old.isMainLensOnly(old.menu[0]))
+        XCTAssertTrue(plan.isMainLensOnly(fast))
+    }
+
     func testSmallMovementsDoNotChangeTheLens() {
         XCTAssertEqual(plan.source(for: fast, zoom: 0.97, current: .main).lens, .main)
         XCTAssertEqual(plan.source(for: fast, zoom: 0.97, current: .ultraWide).lens, .ultraWide)
@@ -86,8 +108,16 @@ final class LensTests: XCTestCase {
     func testPhonesWithoutUltraWideOnlyZoomIn() {
         let old = LensPlan(main: [format(1080, 240)])
         XCTAssertEqual(old.zoomRange(on: .main, canChangeLens: true), 1...8)
-        XCTAssertEqual(old.presets, [1])
+        XCTAssertEqual(old.scale, 10...10)
+        XCTAssertEqual(old.zoom(atMark: 10), 1)
         XCTAssertEqual(old.source(for: old.menu[0], zoom: 0.5, current: .main).lens, .main)
+    }
+
+    func testZoomScaleHasAMarkForEachTenth() {
+        XCTAssertEqual(plan.scale.map(plan.zoom(atMark:)), [0.5, 0.6, 0.7, 0.8, 0.9, 1])
+        var uneven = plan
+        uneven.widest = 0.48
+        XCTAssertEqual(uneven.scale.map(uneven.zoom(atMark:)), [0.48, 0.6, 0.7, 0.8, 0.9, 1])
     }
 
     func testZoomLabels() {

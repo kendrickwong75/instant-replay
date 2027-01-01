@@ -49,6 +49,7 @@ class MainActivity : ComponentActivity() {
             pause = model::togglePause,
             mode = model::changeMode,
             ultrawide = model::useLens,
+            clearLensNotice = model::clearLensNotice,
             recheck = model::recheckModes,
             retry = model::openIfPossible,
             diagnostics = { startActivity(Intent(this, ProbeActivity::class.java)) },

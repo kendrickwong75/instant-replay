@@ -2,6 +2,7 @@ package dev.instantreplay.camera
 
 import dev.instantreplay.camera.CameraModeSelector.DEFAULT_PIXELS
 import dev.instantreplay.camera.CameraModeSelector.FASTEST_FIRST
+import dev.instantreplay.camera.CameraModeSelector.LOWER_RATES
 import dev.instantreplay.camera.CameraModeSelector.STANDARD_FPS
 
 /**
@@ -9,7 +10,7 @@ import dev.instantreplay.camera.CameraModeSelector.STANDARD_FPS
  * a rate they do not reach: the Galaxy S10e lists 240 fps but delivers 120.
  */
 object ModeCalibrator {
-    /** For each size: the fastest working mode, and a 60 fps mode if the fastest is above that. */
+    /** For each size: the fastest working mode, and the lower rates that the menu offers. */
     fun findWorking(candidates: List<CameraMode>, works: (CameraMode) -> Boolean): List<CameraMode> =
         candidates
             .filter { it.pixels >= DEFAULT_PIXELS }
@@ -19,13 +20,13 @@ object ModeCalibrator {
             .values
             .flatMap { sameSize ->
                 val fastest = sameSize.sortedWith(FASTEST_FIRST).firstOrNull(works)
-                val standard = if (fastest != null && fastest.fps > STANDARD_FPS) {
+                    ?: return@flatMap emptyList()
+                listOf(fastest) + LOWER_RATES.filter { it < fastest.fps }.mapNotNull { rate ->
                     // Some phones, such as the S10e, have no 60 fps mode: use the faster one and drop frames.
-                    val choices = sameSize.filter { it.fps == STANDARD_FPS }.sortedWith(FASTEST_FIRST) +
-                        listOfNotNull(fastest.savedAt(STANDARD_FPS))
+                    val choices = sameSize.filter { it.fps == rate }.sortedWith(FASTEST_FIRST) +
+                        listOfNotNull(fastest.savedAt(rate))
                     choices.firstOrNull(works)
-                } else null
-                listOfNotNull(fastest, standard)
+                }
             }
 
     /** Of several ways to use the same lens, the one with the fastest 1080p. Earlier ones win a tie. */

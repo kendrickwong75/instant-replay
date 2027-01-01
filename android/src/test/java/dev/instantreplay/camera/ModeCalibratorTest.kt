@@ -28,7 +28,9 @@ class ModeCalibratorTest {
 
     @Test fun `a real 60 fps mode is preferred over dropping frames`() {
         val working = ModeCalibrator.findWorking(listOf(mode(1920, 1080, 240), mode(1920, 1080, 60))) { true }
-        assertEquals(listOf(mode(1920, 1080, 240), mode(1920, 1080, 60)), working)
+        val halved = mode(1920, 1080, 240).savedAt(120)!!
+        assertEquals(listOf(mode(1920, 1080, 240), halved, mode(1920, 1080, 60)), working)
+        assertEquals(working, CameraModeSelector.select(working).menu)
     }
 
     @Test fun `60 fps is left out if it does not work, and not listed twice`() {

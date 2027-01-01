@@ -19,6 +19,8 @@ data class CameraMode(
     val isUltrawide: Boolean get() = view < 1f
     val pixels: Int get() = width * height
     val sizeLabel: String get() = if (height == 2160) "4K" else "${height}p"
+    /** The way users see it. */
+    val shortLabel: String get() = "$sizeLabel · $fps fps"
     val label: String
         get() = "${width}x$height @ $fps fps (${if (isUltrawide) "ultrawide, " else ""}${if (highSpeed) "high-speed" else "normal"} session)"
 

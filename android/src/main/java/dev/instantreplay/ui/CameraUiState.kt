@@ -2,12 +2,13 @@ package dev.instantreplay.ui
 
 import dev.instantreplay.camera.CameraMode
 import dev.instantreplay.camera.Heat
+import dev.instantreplay.camera.LensRule
 import dev.instantreplay.codec.SavedClip
 
 data class CameraUiState(
     val status: Status = Status.STARTING,
     val mode: CameraMode? = null,
-    /** The 1080p default first, then 60 fps and any higher resolutions this phone can record at 60+ fps. */
+    /** Everything the main lens can do. The 1080p default first, then lower rates and higher resolutions. */
     val modes: List<CameraMode> = emptyList(),
     val measuredFps: Double = 0.0,
     val recordedUs: Long = 0,
@@ -26,10 +27,17 @@ data class CameraUiState(
     val message: String? = null,
     /** Size of the ultrawide picture compared with the main lens, such as 0.5. Null if this phone has none. */
     val ultrawideView: Float? = null,
+    /** What the user picked in the menu. The ultrawide lens can replace it with a slower or smaller [mode]. */
+    val chosen: CameraMode? = mode,
+    /** Modes that the ultrawide lens does not have. */
+    val mainLensOnly: List<CameraMode> = emptyList(),
+    /** Shown for a few seconds. */
+    val notice: String? = null,
 ) {
     enum class Status { STARTING, CHECKING, READY, RECORDING, PAUSED, ERROR }
 
     val isRecording get() = status == Status.RECORDING || status == Status.PAUSED
+    val isReplaced get() = mode != null && chosen != null && !LensRule.isSame(mode, chosen)
     val fpsIsLow get() = mode != null && measuredFps > 0 && measuredFps < mode.fps * 0.9
     val nearLimit get() = isRecording && limitUs - recordedUs <= 30_000_000
 }

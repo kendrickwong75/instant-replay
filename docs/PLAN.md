@@ -88,9 +88,20 @@ Since 0.8.4, holding + or − and swiping on the text also change the replay len
 - **Android changes lenses only between recordings,** because the camera has to restart. After an update, the app tests every phone once more.
 - **Galaxy S10e:** its ultrawide lens advertises 30 fps at 1080p and no high-speed mode, so expect 30 fps there and 120 fps on the main lens.
 - **iPhone, usually at 60 fps:** a combined camera of iOS zooms through all lenses without a gap, also while recording.
-- **iPhone, faster modes:** combined cameras often lack these, so the app changes the lens itself, and only between recordings. If the ultrawide lens is slower, the app uses its fastest rate and shows it.
+- **iPhone, faster modes:** combined cameras often lack these, so the app changes the lens itself, and only between recordings. See version 0.9.1 for what happens if the ultrawide lens does not have the mode.
 - **Both start with the main lens** after every launch, like the camera app of the iPhone.
 - **IPA file:** GitHub builds it after every change in `ios/` and puts it in `download/`. It is not signed; Sideloadly signs it for the user.
+
+## Version 0.9.1: when the ultrawide lens does not have the chosen mode
+Rule: do what the user tapped last. If something has to change, keep the frame rate first and the size second, and always say so.
+- **Tap 0.5×:** uses the closest mode, for example 1080p at 120 fps instead of 4K at 120 fps. A message says what changed, and the label stays orange.
+- **Tap 1×:** restores the chosen mode. The app only remembers what was picked in the menu, never the replacement.
+- **Pinch (iPhone):** stops at 1× with a light vibration, because a pinch can easily go too far by accident.
+- **Pick a mode in the menu:** if the ultrawide lens does not have it, the app returns to the main lens. The menu marks these modes with "1× only".
+- **Tap another lens while recording:** if the camera would have to restart, a message explains it and the recording continues.
+- **Menu:** also offers 120 fps for sizes that can go faster. Before, it had only the fastest rate and 60 fps.
+- **Zoom scale (iPhone, since 0.9.2):** a scale from 0.5× to 1× with a mark for each 0.1× replaces the two lens buttons. Swiping on it counts as a clear choice, like a tap, so it can replace the mode. It sits next to the resolution menu, away from the record button, because the lens and the frame rate depend on each other.
+- **First test on a real iPhone (17 Pro Max, version 0.9.0):** camera, lenses, menu and saving to Photos work.
 
 ## Build phases
 Each phase ends with something you can run on the phone.
