@@ -137,7 +137,7 @@ A separate native app in `ios/`, because camera, video encoder and screen code c
 Playback at full speed can skip frames on screen, because a screen shows 60 or 120 pictures per second. Stepping always reaches every frame.
 
 ## Main files to create
-Under `android/src/main/java/.../instantreplay/`:
+Under `android/app/src/main/java/.../instantreplay/`:
 - `camera/CameraModeSelector.kt`: picks the 1080p default and builds the list of higher resolutions at 60+ fps
 - `camera/CameraController.kt`: opens the camera and manages normal and high-speed sessions
 - `codec/VideoEncoder.kt`: `MediaCodec` encoder, sends output to the file and the buffer

@@ -2,7 +2,7 @@
 
 Records video while you review the last few seconds frame by frame. For Android, iPhone and iPad.
 
-[![Demo: zooming in and stepping through frames of a spinning top battle](docs/media/demo.gif)](docs/media/demo.mp4)
+[![Demo: zooming in and stepping through frames of a spinning top battle](.github/media/demo.gif)](.github/media/demo.mp4)
 
 *Click the picture for the full video with sound (46 seconds). The app screens are real with simulated taps and swipes.*
 
@@ -51,17 +51,17 @@ Other devices should work if they meet the requirements above. Frame rates, reso
 
 ## About the code
 The Android app is in `android/`, the iPhone app in `ios/`. They are separate native apps with the same features.
-The full design is in [docs/PLAN.md](docs/PLAN.md).
+The full design is in [android/PLAN.md](android/PLAN.md).
 
 <!--## Run the Android app
-1. Open this folder in Android Studio and connect the phone with USB debugging on.
-2. Press Run, or use a terminal: `./gradlew :android:installDebug`
+1. Open the `android` folder in Android Studio and connect the phone with USB debugging on.
+2. Press Run, or use a terminal in that folder: `./gradlew :app:installDebug`
 
 On first launch the app tests which camera speeds really work. To repeat that, tap the
 resolution label. Requires Android 10 (API 29) or newer.
 
 ## Test the Android app
-`./gradlew :android:testDebugUnitTest`
+In the `android` folder: `./gradlew :app:testDebugUnitTest`
 
 The tests that check real video files need `ffmpeg` installed. Without it they are skipped.-->
 

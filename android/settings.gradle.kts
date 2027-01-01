@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "InstantReplay"
-include(":android")
+include(":app")
