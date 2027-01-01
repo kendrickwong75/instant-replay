@@ -84,7 +84,7 @@ With the phone sideways, the controls are together in the bottom right corner. D
 Since 0.8.4, holding + or − and swiping on the text also change the replay length.
 
 ## Version 0.9: ultrawide lens
-- **Android finds the lens in three ways:** a zoom below 1 on the main camera, a separate rear camera (Galaxy S10e), or a lens inside a combined camera. Each way is tested with a real recording, and the fastest one gets a button. No button appears if none works.
+- **Android finds the lens in three ways:** a zoom below 1 on the main camera, a separate rear camera (Galaxy S10e), or a lens inside a combined camera. Each way is tested with a real recording. Since 0.9.3, the first one that works is used, starting with the separate camera. No zoom scale appears if none works.
 - **Android changes lenses only between recordings,** because the camera usually has to restart (see the zoom scale in version 0.9.1 for an exception). After an update, the app tests every phone once more.
 - **Galaxy S10e:** its ultrawide lens advertises 30 fps at 1080p and no high-speed mode, so expect 30 fps there and 120 fps on the main lens.
 - **iPhone, usually at 60 fps:** a combined camera of iOS zooms through all lenses without a gap, also while recording.
@@ -104,6 +104,7 @@ Rule: do what the user tapped last. If something has to change, keep the frame r
 - **Zoom scale (Android, since 0.9.2):** the same scale. Between the two ends, the phone crops the ultrawide picture while the camera keeps running, so this also works while recording. If a phone cannot crop it, the scale has only the two ends. If both lenses belong to one running camera and have the same mode, the lens can also change while recording.
 - **Galaxy S22 (fixed in 0.9.3):** the scale moved, but the picture did not get wider. The likely cause is that the phone reports a zoom below 1× in high-speed mode but keeps the main lens. The app now opens the separate ultrawide camera first. It uses zooming out only as a fallback, never in high-speed mode, and rejects it if the phone reports that the main lens is still in use.
 - **First test on a real iPhone (17 Pro Max, version 0.9.0):** camera, lenses, menu and saving to Photos work.
+- **Devices tested so far:** see the list in the [README](../README.md#tested-devices).
 
 ## Build phases
 Each phase ends with something you can run on the phone.

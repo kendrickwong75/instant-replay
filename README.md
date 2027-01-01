@@ -1,6 +1,6 @@
 # Instant Replay Camera
 
-Records video while you review the last few seconds frame by frame. For Android and iPhone.
+Records video while you review the last few seconds frame by frame. For Android, iPhone and iPad.
 
 [![Demo: zooming in and stepping through frames of a spinning top battle](docs/media/demo.gif)](docs/media/demo.mp4)
 
@@ -9,13 +9,22 @@ Records video while you review the last few seconds frame by frame. For Android 
 **[Download the Android app (0.9.3)](download/instant-replay-0.9.3.apk)** for Android 10 or newer. Open the
 file on the phone and allow installing from this source when Android asks.
 
-**[Download the iPhone app](download/instant-replay.ipa)** for iOS 17 or newer. It needs a computer to install, see [below](#install-on-an-iphone-with-sideloadly).
+**[Download the iPhone app](download/instant-replay.ipa)** for iOS 17 or newer. It also runs on iPad. It needs a computer to install, see [below](#install-on-an-iphone-with-sideloadly).
 
 - Records 1080p at the phone's fastest working frame rate, or at 60 fps, with sound and no time limit.
 - Uses the ultrawide lens, if the phone lets apps use it.
 - Replays the last 1 to 30 seconds in a split screen while the recording continues.
 - Saves a frame as a photo, or the replay as a video.
 - Recordings survive an app crash. At most the last second or so is lost.
+
+## Tested devices
+| Android | iPhone and iPad |
+|---|---|
+| Samsung Galaxy S10 | iPhone 17 Pro Max |
+| Samsung Galaxy S22 | iPad Air 5 |
+| Samsung Galaxy Z Flip | |
+
+Other devices should work if they meet the requirements above. Frame rates, resolutions and lenses differ between devices.
 
 ## Usability tips & tricks
 **Recording**
@@ -57,7 +66,7 @@ resolution label. Requires Android 10 (API 29) or newer.
 The tests that check real video files need `ffmpeg` installed. Without it they are skipped.-->
 
 ## iPhone app
-**Status: not yet run on a real iPhone.** Needs iOS 17 (iPhone XS / XR or newer).
+Tested on an iPhone 17 Pro Max and an iPad Air 5. Needs iOS 17 (iPhone XS / XR or newer) or iPadOS 17.
 
 ### Install on an iPhone with Sideloadly
 [Sideloadly](https://sideloadly.io) is a free program for Windows and Mac that installs apps with your own Apple ID.
