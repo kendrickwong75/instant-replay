@@ -6,7 +6,7 @@ Records video while you review the last few seconds frame by frame. For Android 
 
 *Click the picture for the full video with sound (46 seconds). The app screens are real with simulated taps and swipes.*
 
-**[Download the Android app (0.9.2)](download/instant-replay-0.9.2.apk)** for Android 10 or newer. Open the
+**[Download the Android app (0.9.3)](download/instant-replay-0.9.3.apk)** for Android 10 or newer. Open the
 file on the phone and allow installing from this source when Android asks.
 
 **[Download the iPhone app](download/instant-replay.ipa)** for iOS 17 or newer. It needs a computer to install, see [below](#install-on-an-iphone-with-sideloadly).

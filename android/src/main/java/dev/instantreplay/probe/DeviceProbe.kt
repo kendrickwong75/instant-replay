@@ -47,7 +47,7 @@ class DeviceProbe(
         if (fastestAdvertised != null && fastestAdvertised.fps > (selection.default?.fps ?: 0)) {
             diagnose(fastestAdvertised)
         }
-        logSummary(selection, CameraModeSelector.select(ModeCalibrator.fastestLens(ultrawides)))
+        logSummary(selection, CameraModeSelector.select(ModeCalibrator.firstWorking(ultrawides.asSequence())))
     }
 
     /** Returns the modes that delivered what they promise. */
@@ -128,6 +128,7 @@ class DeviceProbe(
             Locale.US, "  camera itself reported %.1f fps (%d frames)",
             result.camera.measuredFps, result.camera.frames,
         ))
+        log("  reported zoom ${result.zoom ?: "none"}, active lens ${result.activeLens ?: "not stated"}")
         return result.passed
     }
 

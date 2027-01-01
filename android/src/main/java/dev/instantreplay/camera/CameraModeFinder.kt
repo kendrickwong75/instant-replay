@@ -31,6 +31,11 @@ class CameraModeFinder(private val manager: CameraManager) {
             main, minZoom(info), others.mapNotNull(::optics), info.physicalCameraIds.mapNotNull(::optics))
     }
 
+    /** Whether a lens inside the main camera is the ultrawide one. Null if the phone does not say. */
+    fun isUltrawide(mainId: String, insideId: String): Boolean? {
+        return Lens.isUltrawide(optics(mainId) ?: return null, optics(insideId) ?: return null)
+    }
+
     /** Null for depth and infrared cameras, which do not make normal pictures. */
     private fun optics(id: String): Lens.Companion.Optics? {
         val info = manager.getCameraCharacteristics(id)
@@ -65,8 +70,9 @@ class CameraModeFinder(private val manager: CameraManager) {
         val map = info[CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP] ?: return emptyList()
         val modes = mutableSetOf<CameraMode>()
 
-        // Android does not allow high speed for a lens inside a combined camera.
-        if (supportsHighSpeed(info) && lens.physicalId == null) {
+        // Android does not allow high speed for a lens inside a combined camera. At high speed, the
+        // Galaxy S22 keeps the main lens when zooming out, although it reports the lower zoom.
+        if (supportsHighSpeed(info) && lens.physicalId == null && lens.zoomRatio == 1f) {
             for (size in map.highSpeedVideoSizes.filter(::isUsableSize)) {
                 // Recording with a live preview requires a fixed range, such as [240, 240].
                 map.getHighSpeedVideoFpsRangesFor(size)
@@ -108,7 +114,7 @@ class CameraModeFinder(private val manager: CameraManager) {
                 info[CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES].orEmpty().joinToString())
             appendLine("  high-speed capability: ${if (supportsHighSpeed(info)) "yes" else "no"}")
             if (minZoom(info) < 1f) appendLine("  lowest zoom: ${minZoom(info)}")
-            if (info.physicalCameraIds.isNotEmpty()) appendLine("  combines lenses: ${info.physicalCameraIds.joinToString()}")
+            if (info.physicalCameraIds.isNotEmpty()) appendLine("  combines lenses: ${info.physicalCameraIds.joinToString { optics(it)?.toString() ?: it }}")
             val map = info[CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP]
             if (map == null) {
                 appendLine("  no stream sizes listed")

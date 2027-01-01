@@ -17,10 +17,14 @@ class LensTest {
         assertEquals(0.5f, lens.view, 0.05f)
     }
 
-    @Test fun `zooming out comes before a separate camera`() {
+    @Test fun `a separate camera comes before zooming out`() {
         val lenses = Lens.ultrawides(main, minZoom = 0.6f, separate = listOf(telephoto, ultrawide), inside = listOf(ultrawide))
-        assertEquals(listOf(Lens("0", 0.6f, 0.6f), "2"), listOf(lenses[0], lenses[1].cameraId))
+        assertEquals(listOf("2", Lens("0", 0.6f, 0.6f)), listOf(lenses[0].cameraId, lenses[1]))
         assertEquals(2, lenses.size)
+    }
+
+    @Test fun `tells which lens is really in use`() {
+        assertEquals(listOf(true, false, false), listOf(ultrawide, main, telephoto).map { Lens.isUltrawide(main, it) })
     }
 
     @Test fun `a lens inside the main camera is the last resort`() {

@@ -127,8 +127,14 @@ class CameraEngine(
             announceChange = wanted < 1f
             open()
         } else {
-            // If the camera is just starting, this waits for it. A failing camera reports that itself.
-            worker.submit { runCatching { running?.camera?.setView(zoom) } }
+            // If the camera is just starting, this waits for it.
+            worker.submit {
+                try {
+                    running?.camera?.setView(zoom)
+                } catch (e: Exception) {
+                    _state.update { it.copy(notice = "Could not zoom: ${e.message}") }
+                }
+            }
         }
     }
 
@@ -300,7 +306,7 @@ class CameraEngine(
         }
         val main = works(Lens(cameraId))
         val working = if (main.isEmpty()) main
-            else main + ModeCalibrator.fastestLens(finder.ultrawideLenses(cameraId).map(::works))
+            else main + ModeCalibrator.firstWorking(finder.ultrawideLenses(cameraId).asSequence().map(::works))
         _state.update { it.copy(message = null) }
         if (working.isNotEmpty()) store.saveWorking(working)
         return working

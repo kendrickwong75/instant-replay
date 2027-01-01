@@ -8,6 +8,7 @@ import android.hardware.camera2.TotalCaptureResult
 import android.os.Build
 import dev.instantreplay.camera.CameraController
 import dev.instantreplay.camera.CameraMode
+import dev.instantreplay.camera.CameraModeFinder
 import dev.instantreplay.camera.PreviewHost
 import kotlin.math.abs
 
@@ -22,6 +23,9 @@ class ModeTester(private val manager: CameraManager, private val preview: Previe
         val keyframes: Int,
         val encoderName: String,
         val passed: Boolean,
+        /** What the camera says about its zoom and lens. Null if it says nothing. */
+        val zoom: Float?,
+        val activeLens: String?,
     )
 
     /** Blocks. Throws if the phone refuses the mode, or InterruptedException if cancelled. */
@@ -46,8 +50,13 @@ class ModeTester(private val manager: CameraManager, private val preview: Previe
                 val cameraTimes = cameraFrames.stop()
 
                 (camera.error ?: encoder.error)?.let { throw IllegalStateException(it) }
-                check(mode.zoomRatio == 1f || abs((cameraFrames.zoom ?: 1f) - mode.zoomRatio) < 0.05f) {
-                    "the camera ignored the ultrawide zoom"
+                if (mode.zoomRatio != 1f) {
+                    check(abs((cameraFrames.zoom ?: 1f) - mode.zoomRatio) < 0.05f) { "the camera ignored the ultrawide zoom" }
+                    // The reported zoom alone is not proof: the lens must have changed too.
+                    val lens = cameraFrames.activeLens
+                    check(lens == null || CameraModeFinder(manager).isUltrawide(mode.cameraId, lens) != false) {
+                        "the camera zoomed out, but kept lens $lens"
+                    }
                 }
                 val stats = FrameStats.from(encoded.timestampsUs, mode.fps)
                 return Result(
@@ -57,6 +66,8 @@ class ModeTester(private val manager: CameraManager, private val preview: Previe
                     keyframes = encoded.keyframes,
                     encoderName = encoder.name,
                     passed = stats.meets(mode.fps),
+                    zoom = cameraFrames.zoom,
+                    activeLens = cameraFrames.activeLens,
                 )
             }
         }
@@ -71,10 +82,15 @@ class ModeTester(private val manager: CameraManager, private val preview: Previe
         @Volatile var zoom: Float? = null
             private set
 
+        /** The lens a combined camera says it used. */
+        @Volatile var activeLens: String? = null
+            private set
+
         override fun onCaptureCompleted(
             session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult,
         ) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) zoom = result[CaptureResult.CONTROL_ZOOM_RATIO] ?: zoom
+            activeLens = result[CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID] ?: activeLens
         }
 
         @Synchronized fun start() {

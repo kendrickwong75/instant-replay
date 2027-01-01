@@ -102,6 +102,7 @@ Rule: do what the user tapped last. If something has to change, keep the frame r
 - **Menu:** also offers 120 fps for sizes that can go faster. Before, it had only the fastest rate and 60 fps.
 - **Zoom scale (iPhone, since 0.9.2):** a scale from 0.5× to 1× with a mark for each 0.1× replaces the two lens buttons. Swiping on it counts as a clear choice, like a tap, so it can replace the mode. It sits next to the resolution menu, away from the record button, because the lens and the frame rate depend on each other.
 - **Zoom scale (Android, since 0.9.2):** the same scale. Between the two ends, the phone crops the ultrawide picture while the camera keeps running, so this also works while recording. If a phone cannot crop it, the scale has only the two ends. If both lenses belong to one running camera and have the same mode, the lens can also change while recording.
+- **Galaxy S22 (fixed in 0.9.3):** the scale moved, but the picture did not get wider. The likely cause is that the phone reports a zoom below 1× in high-speed mode but keeps the main lens. The app now opens the separate ultrawide camera first. It uses zooming out only as a fallback, never in high-speed mode, and rejects it if the phone reports that the main lens is still in use.
 - **First test on a real iPhone (17 Pro Max, version 0.9.0):** camera, lenses, menu and saving to Photos work.
 
 ## Build phases

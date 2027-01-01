@@ -29,7 +29,7 @@ object ModeCalibrator {
                 }
             }
 
-    /** Of several ways to use the same lens, the one with the fastest 1080p. Earlier ones win a tie. */
-    fun fastestLens(workingPerLens: List<List<CameraMode>>): List<CameraMode> =
-        workingPerLens.maxByOrNull { CameraModeSelector.select(it).default?.fps ?: 0 }.orEmpty()
+    /** Of several ways to use the same lens, the first that works at 1080p. Later ones are not even tested. */
+    fun firstWorking(workingPerLens: Sequence<List<CameraMode>>): List<CameraMode> =
+        workingPerLens.firstOrNull { CameraModeSelector.select(it).default != null }.orEmpty()
 }

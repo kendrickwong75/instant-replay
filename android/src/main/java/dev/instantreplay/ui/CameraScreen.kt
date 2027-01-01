@@ -70,6 +70,7 @@ import dev.instantreplay.codec.SavedClip
 import dev.instantreplay.replay.ReplayLength
 import dev.instantreplay.replay.ReplayUiState
 import dev.instantreplay.ui.CameraUiState.Status
+import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
@@ -280,6 +281,10 @@ private fun ModeMenu(state: CameraUiState, actions: CameraActions, showDetails: 
             val fps = state.measuredFps.roundToInt()
             if (state.fpsIsLow) Text("Only $fps fps", color = Warning, fontSize = 12.sp)
             else if (showDetails) Text("measured $fps", color = Color.LightGray, fontSize = 12.sp)
+            if (showDetails) {
+                val zoom = "%.2f".format(Locale.US, mode.cameraZoom(state.zoom))
+                Text("camera ${mode.cameraId}${mode.physicalId?.let { "/$it" }.orEmpty()}, zoom $zoom", color = Color.LightGray, fontSize = 12.sp)
+            }
         }
         DropdownMenu(open && enabled, onDismissRequest = { open = false }) {
             state.modes.forEach {

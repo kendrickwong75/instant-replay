@@ -24,7 +24,7 @@ class ModeStore(context: Context) {
 
     companion object {
         /** Raise the number when the camera check itself changes, so every phone is checked again. */
-        private val VALID_FOR = "4 ${Build.FINGERPRINT}"
+        private val VALID_FOR = "5 ${Build.FINGERPRINT}"
         private const val KEY_BUILD = "build"
         private const val KEY_WORKING = "working"
         private const val KEY_CHOSEN = "chosen"

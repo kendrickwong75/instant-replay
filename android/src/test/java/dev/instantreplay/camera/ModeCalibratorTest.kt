@@ -40,12 +40,15 @@ class ModeCalibratorTest {
         assertEquals(listOf(mode(1920, 1080, 60), mode(3840, 2160, 60)), CameraModeSelector.select(only60).menu)
     }
 
-    @Test fun `the faster way to use the ultrawide lens wins`() {
-        val slow = listOf(mode(1920, 1080, 30).copy(view = 0.5f))
-        val fast = listOf(mode(1920, 1080, 60).copy(view = 0.6f, zoomRatio = 0.6f))
-        assertEquals(fast, ModeCalibrator.fastestLens(listOf(slow, fast)))
-        assertEquals(slow, ModeCalibrator.fastestLens(listOf(slow, slow.map { it.copy(cameraId = "9") })))
-        assertEquals(emptyList<CameraMode>(), ModeCalibrator.fastestLens(emptyList()))
+    @Test fun `the first working way to use the ultrawide lens wins, even if a later one claims to be faster`() {
+        val separate = listOf(mode(1920, 1080, 30).copy(cameraId = "2", view = 0.5f))
+        val zoomed = listOf(mode(1920, 1080, 120).copy(view = 0.6f, zoomRatio = 0.6f))
+        var tested = 0
+        fun test(vararg ways: List<CameraMode>) = ModeCalibrator.firstWorking(ways.asSequence().onEach { tested++ })
+        assertEquals(separate, test(separate, zoomed))
+        assertEquals("testing takes time", 1, tested)
+        assertEquals(zoomed, test(emptyList(), zoomed))
+        assertEquals(emptyList<CameraMode>(), test())
     }
 
     @Test fun `a choice saved by an older version is still read`() {
